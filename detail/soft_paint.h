@@ -29,13 +29,68 @@ namespace canvas_detail {
 // ---------------------------------------------------------------------------
 constexpr int kGradientLut = 1024;
 
+using GradientLut = std::array<std::array<std::uint8_t, 4>, kGradientLut>;  // premultiplied
+
 struct GradientImpl {
     int kind = 0;  // 0 linear, 1 radial, 2 conic
     float g[6]{};
-    std::array<std::array<std::uint8_t, 4>, kGradientLut> lut{};  // premultiplied
+    // The colour ramp, shared by every gradient with the same stops (so a
+    // gradient made anew each frame does not build it again, and the GPU
+    // keeps one copy of it).
+    std::shared_ptr<const GradientLut> lut;
     bool opaque = false;
     bool paintsNothing = true;
 };
+
+// The ramp for `stops` (sorted by offset): built once per distinct stops,
+// then shared. (Per thread, so callers need no lock.)
+inline std::shared_ptr<const GradientLut> gradientLut(const std::vector<std::pair<float, Color>>& stops) {
+    struct Entry { std::vector<std::pair<float, Color>> stops; std::shared_ptr<const GradientLut> lut; };
+    thread_local std::unordered_map<std::uint64_t, std::vector<Entry>> cache;
+    thread_local std::size_t entries = 0;
+    std::uint64_t key = 0xcbf29ce484222325ull;
+    const auto mixIn = [&key](std::uint32_t v) { key = (key ^ v) * 0x100000001b3ull; };
+    for (const auto& s : stops) {
+        std::uint32_t f;
+        std::memcpy(&f, &s.first, 4);
+        mixIn(f);
+        mixIn(static_cast<std::uint32_t>(s.second.r) | static_cast<std::uint32_t>(s.second.g) << 8 | static_cast<std::uint32_t>(s.second.b) << 16 | static_cast<std::uint32_t>(s.second.a) << 24);
+    }
+    const auto same = [&stops](const std::vector<std::pair<float, Color>>& o) {
+        if (o.size() != stops.size()) return false;
+        for (std::size_t i = 0; i < o.size(); ++i)
+            if (o[i].first != stops[i].first || !(o[i].second == stops[i].second)) return false;
+        return true;
+    };
+    auto& bucket = cache[key];
+    for (const Entry& e : bucket) if (same(e.stops)) return e.lut;
+    auto lut = std::make_shared<GradientLut>();
+    for (int i = 0; i < kGradientLut; ++i) {
+        const float t = static_cast<float>(i) / (kGradientLut - 1);
+        std::size_t hi = 0;
+        while (hi < stops.size() && stops[hi].first <= t) ++hi;
+        Color c;
+        if (hi == 0) c = stops.front().second;
+        else if (hi == stops.size()) c = stops.back().second;
+        else {
+            const auto& a = stops[hi - 1];
+            const auto& b = stops[hi];
+            const float span = b.first - a.first;
+            const float f = span > 0 ? (t - a.first) / span : 1.f;
+            const auto mix = [f](std::uint8_t x, std::uint8_t y) { return static_cast<std::uint8_t>(std::lround(x + (y - x) * f)); };
+            c = Color{mix(a.second.r, b.second.r), mix(a.second.g, b.second.g), mix(a.second.b, b.second.b), mix(a.second.a, b.second.a)};
+        }
+        premultiply(c, (*lut)[static_cast<std::size_t>(i)].data());
+    }
+    // Bounded: a program cycling through endless distinct stops starts over.
+    if (++entries > 1024) { cache.clear(); entries = 1; }
+    cache[key].push_back(Entry{stops, lut});
+    return lut;
+}
+inline const std::shared_ptr<const GradientLut>& emptyGradientLut() {
+    static const auto* empty = new std::shared_ptr<const GradientLut>(std::make_shared<GradientLut>());
+    return *empty;
+}
 
 // The colour ramp per the canvas spec: stops in offset order (insertion
 // order among equal offsets, the last of which wins from there on), colours
@@ -56,23 +111,9 @@ inline std::shared_ptr<const GradientImpl> resolveGradient(CanvasGradient::Data&
         bool opaque = true;
         for (const auto& s : stops) opaque = opaque && s.second.a == 255;
         impl->opaque = opaque;
-        for (int i = 0; i < kGradientLut; ++i) {
-            const float t = static_cast<float>(i) / (kGradientLut - 1);
-            std::size_t hi = 0;
-            while (hi < stops.size() && stops[hi].first <= t) ++hi;
-            Color c;
-            if (hi == 0) c = stops.front().second;
-            else if (hi == stops.size()) c = stops.back().second;
-            else {
-                const auto& a = stops[hi - 1];
-                const auto& b = stops[hi];
-                const float span = b.first - a.first;
-                const float f = span > 0 ? (t - a.first) / span : 1.f;
-                const auto mix = [f](std::uint8_t x, std::uint8_t y) { return static_cast<std::uint8_t>(std::lround(x + (y - x) * f)); };
-                c = Color{mix(a.second.r, b.second.r), mix(a.second.g, b.second.g), mix(a.second.b, b.second.b), mix(a.second.a, b.second.a)};
-            }
-            premultiply(c, impl->lut[static_cast<std::size_t>(i)].data());
-        }
+        impl->lut = gradientLut(stops);
+    } else {
+        impl->lut = emptyGradientLut();
     }
     d.nativeCache = impl;
     d.nativeCacheVersion = d.version;

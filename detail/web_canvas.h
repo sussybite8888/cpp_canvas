@@ -97,14 +97,30 @@ namespace {
 const std::string& cssFill(const Canvas::WebState& w) { if (w.fill.empty() && w.fillRgbaOk) w.fill = css(w.fillRgba); return w.fill; }
 const std::string& cssStroke(const Canvas::WebState& w) { if (w.stroke.empty() && w.strokeRgbaOk) w.stroke = css(w.strokeRgba); return w.stroke; }
 }  // namespace
+namespace {
+// The page object a gradient style names, made on first use.
+void makePageGradient(const std::string& style, const std::shared_ptr<void>& object) {
+  if (style.size() < 2 || style[0] != '\x01' || style[1] != 'g' || !object) return;
+  auto& d = *std::static_pointer_cast<CanvasGradient::Data>(object);
+  if (d.webMade) return;
+  d.webMade = true;
+  d.webStops = d.stops.size();
+  std::vector<std::pair<float, Color>> stops = d.stops;
+  std::stable_sort(stops.begin(), stops.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+  std::vector<float> offsets;
+  std::string names;
+  for (const auto& s : stops) { offsets.push_back(s.first); names += css(s.second); names.push_back('\n'); }
+  c2d_gradient(d.webId, d.kind, d.g[0], d.g[1], d.g[2], d.g[3], d.g[4], d.g[5], offsets.data(), names.c_str(), static_cast<int>(stops.size()));
+}
+}  // namespace
 void Canvas::sync(unsigned need) const {
   const unsigned todo = dirty_ & need;
   if (todo == 0) return;
   dirty_ &= ~todo;
   const WebState& w = web_;
   WebState& a = applied_;
-  if ((todo & kFillBit) && cssFill(w) != a.fill) { a.fill = w.fill; a.fillObject = w.fillObject; OP(9, {}, a.fill.c_str()); }
-  if ((todo & kStrokeBit) && cssStroke(w) != a.stroke) { a.stroke = w.stroke; a.strokeObject = w.strokeObject; OP(10, {}, a.stroke.c_str()); }
+  if ((todo & kFillBit) && cssFill(w) != a.fill) { a.fill = w.fill; a.fillObject = w.fillObject; makePageGradient(a.fill, a.fillObject); OP(9, {}, a.fill.c_str()); }
+  if ((todo & kStrokeBit) && cssStroke(w) != a.stroke) { a.stroke = w.stroke; a.strokeObject = w.strokeObject; makePageGradient(a.stroke, a.strokeObject); OP(10, {}, a.stroke.c_str()); }
   if ((todo & kAlphaBit) && w.alpha != a.alpha) { a.alpha = w.alpha; OP(11, {a.alpha}); }
   if ((todo & kCompositeBit) && w.composite != a.composite) { a.composite = w.composite; OP(12, {}, a.composite.c_str()); }
   if ((todo & kFilterBit) && w.filter != a.filter) { a.filter = w.filter; OP(13, {}, a.filter.c_str()); }
@@ -611,20 +627,16 @@ void Canvas::setStrokeStyle(const std::string& s) { if (s.empty() || s[0] == '\x
 
 namespace {
 int nextObjectId() { static int next = 1; return next++; }
-// The page object for a gradient as it stands: a new one whenever its stops
-// changed since the last was made.
+// The name of the page object for a gradient as it stands: a new one
+// whenever its stops changed since the last was made. The object itself is
+// made by makePageGradient, when a call that reads it reaches the page.
 std::string gradientRef(CanvasGradient::Data& d) {
-  if (d.webId == 0 || d.webStops != d.stops.size()) {
-    if (d.webId) droppedObjects().push_back("g" + std::to_string(d.webId));
+  if (d.webId == 0 || (d.webMade && d.webStops != d.stops.size())) {
+    if (d.webMade) droppedObjects().push_back("g" + std::to_string(d.webId));
     d.webId = nextObjectId();
-    d.webStops = d.stops.size();
-    std::vector<std::pair<float, Color>> stops = d.stops;
-    std::stable_sort(stops.begin(), stops.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    std::vector<float> offsets;
-    std::string names;
-    for (const auto& s : stops) { offsets.push_back(s.first); names += css(s.second); names.push_back('\n'); }
-    c2d_gradient(d.webId, d.kind, d.g[0], d.g[1], d.g[2], d.g[3], d.g[4], d.g[5], offsets.data(), names.c_str(), static_cast<int>(stops.size()));
+    d.webMade = false;
   }
+  if (!d.webMade) d.webStops = d.stops.size();
   return std::string("\x01g") + std::to_string(d.webId);
 }
 std::string patternRef(CanvasPattern::Data& d) {
@@ -643,13 +655,11 @@ void Canvas::setFillStyle(const CanvasGradient& g) {
   if (!g.valid()) return;
   STATE(kFillBit, fill, gradientRef(*g.data_)); web_.fillRgbaOk = false;
   web_.fillObject = g.data_;
-  gradientsByRef()[web_.fill.get()] = g.data_;
 }
 void Canvas::setStrokeStyle(const CanvasGradient& g) {
   if (!g.valid()) return;
   STATE(kStrokeBit, stroke, gradientRef(*g.data_)); web_.strokeRgbaOk = false;
   web_.strokeObject = g.data_;
-  gradientsByRef()[web_.stroke.get()] = g.data_;
 }
 void Canvas::setFillStyle(const CanvasPattern& p) {
   if (!p.valid()) return;

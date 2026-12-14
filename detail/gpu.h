@@ -221,7 +221,8 @@ static_assert(offsetof(GpuInst, e) == 16 && offsetof(GpuInst, quad) == 24 && off
               offsetof(GpuInst, kind) == 92, "instance texel layout");
 enum GpuKind { kGpuDevRect = 0, kGpuPoly = 1, kGpuImage = 2, kGpuStroke = 3, kGpuMultiply = 4, kGpuGlyph = 5, kGpuCircle = 6, kGpuPath = 7 };
 enum GpuBlend { kBlendOver = 0, kBlendClear = 1, kBlendMultiply = 2 };
-enum GpuFlags { kGpuNearest = 1, kGpuAxisAligned = 2, kGpuFillAndStroke = 4, kGpuGradient = 8, kGpuCoverage = 16, kGpuPathKept = 32, kGpuRing = 32, kGpuPremultiplied = 32, kGpuPathFill = 64, kGpuPathStroke = 128 };
+enum GpuFlags { kGpuNearest = 1, kGpuAxisAligned = 2, kGpuFillAndStroke = 4, kGpuGradient = 8, kGpuCoverage = 16, kGpuPathKept = 32, kGpuRing = 32, kGpuPremultiplied = 32, kGpuPathFill = 64, kGpuPathStroke = 128,
+               kGpuAtlas = 64 /* images: from uAtlas */ };
 
 // A shelf-packed atlas, R8 or RGBA8.
 struct GpuAtlas {
@@ -278,10 +279,14 @@ struct GpuSurface {
     std::uint32_t keptGen = 1;
     static constexpr std::size_t kKeptTexels = 1u << 20;  // 16 MB
     GpuAtlas masks, transient, glyphAtlas;
-    // Gradients drawn this batch: a colour ramp per row of `ramps`, and
-    // kind and geometry per row of `rampParams`.
-    static constexpr int kMaxGradients = 512;
+    // Gradients drawn this batch: a colour ramp per row of `ramps` (one per
+    // distinct ramp: gradients with the same stops share it), and kind,
+    // geometry and ramp row per row of `rampParams` (one per gradient).
+    // (`rampParams` holds kParamsPerRow gradients a row, two texels each.)
+    static constexpr int kMaxRamps = 512, kMaxGradients = 8192, kParamsPerRow = 128;
     gl::GLuint ramps = 0, rampParams = 0;
+    std::unordered_map<const GradientLut*, int> lutRow;
+    std::vector<std::shared_ptr<const GradientLut>> lutKeep;
     std::unordered_map<const GradientImpl*, int> rampRow;
     std::vector<std::shared_ptr<const GradientImpl>> rampKeep;
     std::vector<std::uint8_t> rampPixels;
@@ -317,6 +322,10 @@ struct GpuSurface {
     std::vector<gl::GLuint> oneOff;  // textures for one draw, deleted after the batch runs
     std::uint64_t frame = 0;
     std::vector<std::uint8_t> scratch;
+    // Called as a draw starts, before anything is bound (the web canvas
+    // uploads its text atlas's new runs here).
+    void (*beforeDraw)(void*) = nullptr;
+    void* beforeDrawArg = nullptr;
     bool ok = false;
 
     bool init(void* (*getProc)(const char*), int width, int height, const std::vector<Color>& px) {
@@ -364,6 +373,7 @@ struct GpuSurface {
             g.Uniform1i(g.GetUniformLocation(prog, "uRamps"), 4);
             g.Uniform1i(g.GetUniformLocation(prog, "uRampParams"), 5);
             g.Uniform1i(g.GetUniformLocation(prog, "uKept"), 6);
+            g.Uniform1i(g.GetUniformLocation(prog, "uAtlas"), 8);
         }
         g.UseProgram(present);
         g.Uniform1i(g.GetUniformLocation(present, "uTex"), 0);
@@ -379,10 +389,10 @@ struct GpuSurface {
         masks.size = 2048; masks.tex = texture(gl::R8, masks.size, masks.size, gl::NEAREST);
         transient.size = 2048; transient.tex = texture(gl::RGBA8, transient.size, transient.size, gl::NEAREST);
         glyphAtlas.size = 2048; glyphAtlas.tex = texture(gl::R8, glyphAtlas.size, glyphAtlas.size, gl::NEAREST);
-        ramps = texture(gl::RGBA8, kGradientLut, kMaxGradients, gl::NEAREST);
+        ramps = texture(gl::RGBA8, kGradientLut, kMaxRamps, gl::NEAREST);
         g.GenTextures(1, &rampParams);
         g.BindTexture(gl::TEXTURE_2D, rampParams);
-        g.TexImage2D(gl::TEXTURE_2D, 0, static_cast<gl::GLint>(gl::RGBA32F), 2, kMaxGradients, 0, gl::RGBA, gl::FLOAT, nullptr);
+        g.TexImage2D(gl::TEXTURE_2D, 0, static_cast<gl::GLint>(gl::RGBA32F), 2 * kParamsPerRow, kMaxGradients / kParamsPerRow, 0, gl::RGBA, gl::FLOAT, nullptr);
         g.TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, static_cast<gl::GLint>(gl::NEAREST));
         g.TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, static_cast<gl::GLint>(gl::NEAREST));
         {
@@ -626,20 +636,22 @@ struct GpuSurface {
     }
     GpuInst& push(gl::GLuint image = 0, int blend = kBlendOver) {
         const float z = nextZ();
-        if (!image && blend == kBlendOver && paintRow < 0 && !batches.empty() && batches.back().blend == kBlendOver && !batches.back().gradients) {
-            // The common case: a plain instance onto a plain batch.
+        const bool gradients = paintRow >= 0;
+        if (!image && blend == kBlendOver && !batches.empty() && batches.back().blend == kBlendOver) {
+            // The common case: an instance with no texture onto a plain batch.
             ++batches.back().count;
+            batches.back().gradients |= gradients;
             inst.emplace_back();
             zPending = z;
             return inst.back();
         }
-        const bool gradients = paintRow >= 0;
         // Image 0: an instance that samples no texture, at home in any batch;
-        // a batch of those takes on the first texture that comes.
-        if (batches.empty() || batches.back().blend != blend || batches.back().gradients != gradients ||
-            (image && batches.back().image && batches.back().image != image))
+        // a batch of those takes on the first texture that comes. (Gradients
+        // share batches too: each instance picks its program as it draws.)
+        if (batches.empty() || batches.back().blend != blend || (image && batches.back().image && batches.back().image != image))
             batches.push_back(Batch{static_cast<int>(inst.size()), 0, image, blend, gradients});
         else if (image && !batches.back().image) batches.back().image = image;
+        batches.back().gradients |= gradients;
         ++batches.back().count;
         inst.emplace_back();
         zPending = z;
@@ -1143,12 +1155,22 @@ struct GpuSurface {
     bool useGradient(const std::shared_ptr<const GradientImpl>& gr, const Matrix& m) {
         auto it = rampRow.find(gr.get());
         if (it == rampRow.end()) {
-            if (static_cast<int>(rampKeep.size()) >= kMaxGradients) draw();
+            const GradientLut* lut = gr->lut.get();
+            auto lt = lutRow.find(lut);
+            if (static_cast<int>(rampKeep.size()) >= kMaxGradients || (lt == lutRow.end() && static_cast<int>(lutKeep.size()) >= kMaxRamps)) {
+                draw();
+                lt = lutRow.end();
+            }
+            if (lt == lutRow.end()) {
+                const int lr = static_cast<int>(lutKeep.size());
+                lutKeep.push_back(gr->lut);
+                rampPixels.resize(static_cast<std::size_t>(lr + 1) * kGradientLut * 4);
+                std::memcpy(rampPixels.data() + static_cast<std::size_t>(lr) * kGradientLut * 4, lut->data(), kGradientLut * 4);
+                lt = lutRow.emplace(lut, lr).first;
+            }
             const int row = static_cast<int>(rampKeep.size());
             rampKeep.push_back(gr);
-            rampPixels.resize(static_cast<std::size_t>(row + 1) * kGradientLut * 4);
-            std::memcpy(rampPixels.data() + static_cast<std::size_t>(row) * kGradientLut * 4, gr->lut.data(), kGradientLut * 4);
-            rampGeometry.insert(rampGeometry.end(), {static_cast<float>(gr->kind), gr->g[0], gr->g[1], gr->g[2], gr->g[3], gr->g[4], gr->g[5], 0.f});
+            rampGeometry.insert(rampGeometry.end(), {static_cast<float>(gr->kind), gr->g[0], gr->g[1], gr->g[2], gr->g[3], gr->g[4], gr->g[5], static_cast<float>(lt->second)});
             it = rampRow.emplace(gr.get(), row).first;
         }
         paintRow = it->second;
@@ -1869,13 +1891,17 @@ struct GpuSurface {
     }
 
     // An image whose alpha is coverage for colour `c` (text drawn white).
+    // From `coverageAtlas`, bound on a unit of its own, it takes no batch's
+    // texture: text between images does not split their batches.
+    gl::GLuint coverageAtlas = 0;
     bool coverage(gl::GLuint tex, float ix, float iy, int iw, int ih, const float* f, const Matrix& m, const GpuStyle& s, Color c) {
         const bool exact = isAxisAligned(m) && std::abs(m[0] * f[6] - f[2]) < 1e-3f && std::abs(m[3] * f[7] - f[3]) < 1e-3f;
+        const bool atlas = tex && tex == coverageAtlas;
         const std::size_t before = inst.size();
-        if (!image(tex, ix, iy, iw, ih, f, m, exact, s.alpha, s)) return false;
+        if (!image(atlas ? 0 : tex, ix, iy, iw, ih, f, m, exact, s.alpha, s)) return false;
         if (inst.size() == before) return true;
         GpuInst& i = inst.back();
-        i.flags = static_cast<float>(static_cast<int>(i.flags) | kGpuCoverage);
+        i.flags = static_cast<float>(static_cast<int>(i.flags) | kGpuCoverage | (atlas ? kGpuAtlas : 0));
         i.colour = pack(c);
         return true;
     }
@@ -1894,6 +1920,7 @@ struct GpuSurface {
     // Runs everything recorded, in order, into the canvas texture.
     void draw() {
         if (inst.empty() && opaque.empty()) { edges.clear(); seq = 0; return; }
+        if (beforeDraw) beforeDraw(beforeDrawArg);
         g.BindFramebuffer(gl::FRAMEBUFFER, fbo);
         g.Viewport(0, 0, w, h);
         g.Disable(gl::CULL_FACE); g.Disable(gl::SCISSOR_TEST);
@@ -1933,13 +1960,18 @@ struct GpuSurface {
         g.BindTexture(gl::TEXTURE_2D, gamma);
         g.ActiveTexture(gl::TEXTURE0 + 4);
         g.BindTexture(gl::TEXTURE_2D, ramps);
-        if (!rampKeep.empty()) {
+        if (!lutKeep.empty()) {
             g.PixelStorei(gl::UNPACK_ALIGNMENT, 4);
-            g.TexSubImage2D(gl::TEXTURE_2D, 0, 0, 0, kGradientLut, static_cast<gl::GLsizei>(rampKeep.size()), gl::RGBA, gl::UNSIGNED_BYTE, rampPixels.data());
+            g.TexSubImage2D(gl::TEXTURE_2D, 0, 0, 0, kGradientLut, static_cast<gl::GLsizei>(lutKeep.size()), gl::RGBA, gl::UNSIGNED_BYTE, rampPixels.data());
         }
         g.ActiveTexture(gl::TEXTURE0 + 5);
         g.BindTexture(gl::TEXTURE_2D, rampParams);
-        if (!rampKeep.empty()) g.TexSubImage2D(gl::TEXTURE_2D, 0, 0, 0, 2, static_cast<gl::GLsizei>(rampKeep.size()), gl::RGBA, gl::FLOAT, rampGeometry.data());
+        if (!rampKeep.empty()) {
+            const int rows = (static_cast<int>(rampKeep.size()) + kParamsPerRow - 1) / kParamsPerRow;
+            rampGeometry.resize(static_cast<std::size_t>(rows) * kParamsPerRow * 8, 0.f);
+            g.PixelStorei(gl::UNPACK_ALIGNMENT, 4);
+            g.TexSubImage2D(gl::TEXTURE_2D, 0, 0, 0, 2 * kParamsPerRow, rows, gl::RGBA, gl::FLOAT, rampGeometry.data());
+        }
         // Kept paths: what was added since the last draw.
         g.ActiveTexture(gl::TEXTURE0 + 6);
         g.BindTexture(gl::TEXTURE_2D, keptTex);
@@ -2001,17 +2033,34 @@ struct GpuSurface {
         // Which program an instance in a plain batch takes.
         const auto programOf = [&](const GpuInst& i) {
             const int k = static_cast<int>(i.kind);
-            if (static_cast<int>(i.flags) & kGpuGradient) return 0;
+            if (static_cast<int>(i.flags) & kGpuGradient) return 1;
             if (k == kGpuImage || k == kGpuGlyph) return 4;  // images and text: a program of their own
             if (k != kGpuCircle && k != kGpuDevRect && k != kGpuPath) return 0;
             if (k == kGpuPath || i.hasMask > 1.5f) return 3;
             const float c0 = i.clip[0], c1 = i.clip[1], c2 = i.clip[2], c3 = i.clip[3];
             return (std::min(i.quad[2], c2) - std::max(i.quad[0], c0)) * (std::min(i.quad[3], c3) - std::max(i.quad[1], c1)) > 65536.f ? 2 : 3;
         };
+        // (Bit 7: a small instance, under kSmallArea pixels.)
+        constexpr float kSmallArea = 4096.f;
         progOf.resize(inst.size());
-        for (std::size_t k = 0; k < inst.size(); ++k) progOf[k] = static_cast<std::uint8_t>(programOf(inst[k]));
+        for (std::size_t k = 0; k < inst.size(); ++k) {
+            const GpuInst& i = inst[k];
+            float area = (i.quad[2] - i.quad[0]) * (i.quad[3] - i.quad[1]);
+            if (static_cast<int>(i.kind) == kGpuImage) area *= std::abs(i.m[0] * i.m[3] - i.m[1] * i.m[2]);  // (its quad is in its own space)
+            const bool small = area < kSmallArea;
+            progOf[k] = static_cast<std::uint8_t>(programOf(i) | (small ? 128 : 0));
+        }
+        // A run of one program from `at`, and whether all of it is small.
+        const auto runOf = [&](int at, int end, int& stop) {
+            const int p = progOf[static_cast<std::size_t>(at)] & 127;
+            bool small = true;
+            stop = at;
+            while (stop < end && (progOf[static_cast<std::size_t>(stop)] & 127) == p) { small = small && (progOf[static_cast<std::size_t>(stop)] & 128); ++stop; }
+            return std::pair<int, bool>{p, small};
+        };
         gl::GLuint boundImage = 0;
         int boundBlend = -1;
+        if (coverageAtlas) { g.ActiveTexture(gl::TEXTURE0 + 8); g.BindTexture(gl::TEXTURE_2D, coverageAtlas); }
         g.BindSampler(2, linearSampler);
         g.ActiveTexture(gl::TEXTURE0 + 2);
         for (const Batch& b : batches) {
@@ -2024,14 +2073,28 @@ struct GpuSurface {
                 else g.BlendFunc(gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
                 boundBlend = b.blend;
             }
-            // Runs: big rects and circles through the lean program.
-            const bool plainBatch = !b.gradients && b.blend == kBlendOver;
+            // Runs: big rects and circles through the lean program, gradients
+            // through theirs. Short runs of small instances (kinds taking
+            // turns) go together through a program that draws them all: a
+            // draw call costs more than the general program on a few pixels.
+            constexpr int kShortRun = 8;
+            const bool plainBatch = b.blend == kBlendOver;
             for (int at = b.start, end = b.start + b.count; at < end;) {
                 int want = b.gradients ? 1 : 0, stop = end;
                 if (plainBatch) {
-                    want = progOf[static_cast<std::size_t>(at)];
-                    stop = at + 1;
-                    while (stop < end && progOf[static_cast<std::size_t>(stop)] == want) ++stop;
+                    const auto [p, small] = runOf(at, end, stop);
+                    want = p;
+                    if (small && stop - at < kShortRun) {
+                        bool gradients = p == 1;
+                        int next = stop, after = stop;
+                        while (next < end) {
+                            const auto [q, qSmall] = runOf(next, end, after);
+                            if (!qSmall || after - next >= kShortRun) break;
+                            gradients = gradients || q == 1;
+                            next = after;
+                        }
+                        if (next > stop) { want = gradients ? 1 : 0; stop = next; }
+                    }
                 }
                 if (want != using_) { g.UseProgram(want == 4 ? programImages : want == 3 ? programShapes : want == 2 ? programLean : want == 1 ? programGradients : program); using_ = want; }
                 g.Uniform1i(uBase[want], opaqueCount + at);
@@ -2047,7 +2110,7 @@ struct GpuSurface {
         ++drawGen; clipLists.clear(); clipKeep.clear();
         // A draw in the middle of an op keeps the paint it was using.
         const std::shared_ptr<const GradientImpl> current = paintRow >= 0 ? rampKeep[static_cast<std::size_t>(paintRow)] : nullptr;
-        rampRow.clear(); rampKeep.clear(); rampPixels.clear(); rampGeometry.clear(); paintRow = -1;
+        rampRow.clear(); rampKeep.clear(); lutRow.clear(); lutKeep.clear(); rampPixels.clear(); rampGeometry.clear(); paintRow = -1;
         if (current) useGradient(current, paintM);
         maskPlaced.clear(); maskKeep.clear(); masks.reset();
         multiplyPending = false;
@@ -2181,12 +2244,13 @@ void main() {
     static constexpr const char* kFragment = R"(flat in vec4 fP; flat in vec4 fClip; flat in vec4 fMask; flat in vec4 fImg; flat in vec4 fColour;
 flat in vec4 fInv; flat in vec2 fInvT; flat in vec4 fQuad; flat in vec4 fDev; flat in vec2 fKind;
 uniform highp sampler2D uEdges; uniform sampler2D uMask; uniform sampler2D uImage; uniform sampler2D uGamma;
-uniform sampler2D uRamps; uniform highp sampler2D uRampParams; uniform highp sampler2D uKept;
+uniform sampler2D uRamps; uniform highp sampler2D uRampParams; uniform highp sampler2D uKept; uniform sampler2D uAtlas;
 #ifdef GRADIENTS
 // A gradient's colour at device point `c` (premultiplied), as the
 // rasterizer's shader computes it.
 vec4 gradient(vec2 c, int row) {
-  vec4 a = texelFetch(uRampParams, ivec2(0, row), 0), b = texelFetch(uRampParams, ivec2(1, row), 0);
+  ivec2 at = ivec2((row & 127) * 2, row >> 7);
+  vec4 a = texelFetch(uRampParams, at, 0), b = texelFetch(uRampParams, at + ivec2(1, 0), 0);
   vec2 p = mat2(fInv.xy, fInv.zw) * c + fInvT;
   int kind = int(a.x + 0.5);
   float t;
@@ -2214,7 +2278,7 @@ vec4 gradient(vec2 c, int row) {
     t = w;
   }
   int idx = int(clamp(t, 0.0, 1.0) * 1023.0 + 0.5);
-  return texelFetch(uRamps, ivec2(idx, row), 0);
+  return texelFetch(uRamps, ivec2(idx, int(b.w + 0.5)), 0);
 }
 #endif
 out vec4 o;
@@ -2345,7 +2409,7 @@ float ringCoverage(vec2 c) {
 }
 vec4 texel(ivec2 t) {
   t = clamp(t, ivec2(0), ivec2(fImg.zw) - 1);
-  vec4 c = texelFetch(uImage, t + ivec2(fImg.xy), 0);
+  vec4 c = (int(fKind.y + 0.5) & 64) != 0 ? texelFetch(uAtlas, t + ivec2(fImg.xy), 0) : texelFetch(uImage, t + ivec2(fImg.xy), 0);
   return vec4(c.rgb * c.a, c.a);
 }
 float clipCoverage(vec2 pix) {
@@ -2408,7 +2472,7 @@ void main() {
       vec4 t00 = texel(i0), t10 = texel(i0 + ivec2(1, 0)), t01 = texel(i0 + ivec2(0, 1)), t11 = texel(i0 + ivec2(1, 1));
       paint = mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
     }
-    if ((flags & 16) != 0) paint = vec4(fColour.rgb * fColour.a, fColour.a) * paint.a;
+    if ((flags & 16) != 0) paint = vec4(fColour.rgb * fColour.a, fColour.a) * paint.r;  // (white, or an R8 coverage atlas)
     else paint.rgb *= fColour.rgb;
   }
   if (fMask.z > 0.5) cov *= clipCoverage(pix);
@@ -2652,7 +2716,7 @@ void main() {
       paint = mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
     }
     // A coverage image (text) paints its colour through the image's alpha.
-    if ((flags & 16) != 0) paint = vec4(fColour.rgb * fColour.a, fColour.a) * paint.a;
+    if ((flags & 16) != 0) paint = vec4(fColour.rgb * fColour.a, fColour.a) * paint.r;  // (white, or an R8 coverage atlas)
     else paint.rgb *= fColour.rgb;
   }
   if (fMask.z > 0.5) cov *= clipCoverage(pix);

@@ -841,7 +841,7 @@ std::deque<ImageKey>& imageOrder() { static auto* d = new std::deque<ImageKey>()
 }  // namespace
 
 // Page objects go once nothing can name them: at the next full flush.
-CanvasGradient::Data::~Data() { if (webId) droppedObjects().push_back("g" + std::to_string(webId)); }
+CanvasGradient::Data::~Data() { if (webMade) droppedObjects().push_back("g" + std::to_string(webId)); }
 CanvasPattern::Data::~Data() {
   if (webId) droppedObjects().push_back("p" + std::to_string(webId));
   if (webSnapshot) droppedSnapshots().push_back(webSnapshot);

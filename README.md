@@ -220,9 +220,20 @@ longer waits for the GPU.
   - Up to four clips are tested per pixel (paths, exact circles). Beyond
     four, the clips become a mask.
   - Large rects and circles use a small shader of their own, other rects,
-    circles and paths a second one, and images and text a third.
+    circles and paths a second one, and images and text a third. Where
+    small shapes of different kinds take turns (fewer than 8 of a kind in a
+    row), they share one draw call through the general shader.
+  - Gradients are drawn on the GPU. A gradient's colour ramp is built once
+    per distinct set of stops and shared, so a gradient made anew for each
+    draw costs about what a colour does. The page's own `CanvasGradient` is
+    made only if a call that needs it reaches the 2D canvas.
   - Text, filled or stroked, is drawn once per run into an atlas, at the
-    scale of its transform, and placed through that transform.
+    scale of its transform, and placed through that transform. A run
+    already in the atlas is found without a call into JavaScript. New runs
+    are drawn into a 2D canvas that mirrors the rows being filled, and
+    reach the GPU in one upload per batch. The atlas is one channel and
+    2048 pixels wide, and 2048 tall. If it overflows in two frames running,
+    it doubles in height, up to 8192 (16 MB).
   - Images are kept premultiplied and filtered by the GPU's sampler.
   - The shapes recorded in a frame go to the GPU in a texture the vertex
     shader reads. Each draw call sets only where its run starts: setting

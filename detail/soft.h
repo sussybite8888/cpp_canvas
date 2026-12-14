@@ -336,7 +336,7 @@ struct Shader {
                 float t = ax * (x0 + 0.5f) + bx;
                 for (int i = 0; i < n; ++i, t += ax) {
                     const int idx = static_cast<int>(std::clamp(t, 0.f, 1.f) * (kGradientLut - 1) + 0.5f);
-                    std::memcpy(out + i * 4, grad->lut[static_cast<std::size_t>(idx)].data(), 4);
+                    std::memcpy(out + i * 4, (*grad->lut)[static_cast<std::size_t>(idx)].data(), 4);
                 }
                 return;
             }
@@ -374,7 +374,7 @@ struct Shader {
                     t = w;
                 }
                 const int idx = static_cast<int>(std::clamp(t, 0.f, 1.f) * (kGradientLut - 1) + 0.5f);
-                std::memcpy(out + i * 4, grad->lut[static_cast<std::size_t>(idx)].data(), 4);
+                std::memcpy(out + i * 4, (*grad->lut)[static_cast<std::size_t>(idx)].data(), 4);
             }
             return;
         }

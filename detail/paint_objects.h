@@ -23,9 +23,12 @@ struct CanvasGradient::Data {
     // Native: the resolved colour ramp for `nativeCacheVersion`.
     std::shared_ptr<const void> nativeCache;
     std::uint32_t nativeCacheVersion = 0;
-    // Web: the page's CanvasGradient, and the stops it has been given.
+    // Web: the page's CanvasGradient, and the stops it has been given. It is
+    // named when the gradient is set as a style but made only when a call
+    // that reads it reaches the page (a GPU canvas usually never needs it).
     int webId = 0;
     std::size_t webStops = 0;
+    bool webMade = false;
     ~Data();
 };
 struct CanvasPattern::Data {

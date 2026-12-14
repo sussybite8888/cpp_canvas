@@ -98,67 +98,133 @@ EM_JS(int, c2d_gpu_surface_texture, (int kind, int key, int tex, int* size), {
   HEAP32[size >> 2] = source.width; HEAP32[(size >> 2) + 1] = source.height;
   return 1;
 });
-// A run of text, drawn white at `scale` device pixels per unit into the
-// text atlas (GL texture `tex`), once per font, text, layout and scale.
-// out: atlas x, y, w, h, and the run's origin within that box. 1 placed,
-// 0 nothing to draw, -1 the atlas is full (reset it and ask again).
+// The text atlases. Per GPU canvas (`atlas`, an id of its own): a shelf
+// packer over its texture (`tex`, R8, aw x ah), and a CPU canvas holding a
+// window of the texture's rows, the ones being filled. Runs are drawn into
+// the window and reach the texture together (c2d_gpu_text_upload) before
+// the GPU next draws: one upload a batch, not one a run. A run taller than
+// the window goes up at once, from a scratch canvas of its own.
+// A run of text, drawn white at `scale` device pixels per unit, placed in
+// the atlas. out: atlas x, y, w, h, and the run's origin within that box.
+// 1 placed, 0 nothing to draw, -1 the atlas is full (draw, reset it and ask
+// again), -2 the run is bigger than the atlas.
 // `stroke` > 0: the run stroked at that line width (in its own units), with
 // `join` and `miter`, as strokeText draws it.
-EM_JS(int, c2d_gpu_text, (int tex, int atlasSize, const char* font, const char* text, const char* align, const char* baseline, const char* direction,
+EM_JS(int, c2d_gpu_text, (int atlas, int tex, int aw, int ah, const char* font, const char* text, const char* align, const char* baseline, const char* direction,
                           const char* letter, const char* word, const char* kerning, float maxWidth, float scale, float stroke, const char* joinName, float miter, float* out), {
-  const A = Module.cppGpuText || (Module.cppGpuText = {map: new Map(), x: 0, y: 0, rowH: 0,
-    scratch: (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(64, 64) : document.createElement('canvas'))});
+  const all = Module.cppGpuTextAtlases || (Module.cppGpuTextAtlases = new Map());
+  if (!Module.cppGpuTextUpload) Module.cppGpuTextUpload = (A, tex) => {
+    if (!A.d) return;
+    const d = A.d, gl = GLctx;
+    A.d = null;
+    gl.bindTexture(gl.TEXTURE_2D, GL.textures[tex]);
+    // (WebGL 2: the rect of the canvas these skip to.)
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, d[0]); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, d[1]);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, d[0], A.wy + d[1], d[2] - d[0], d[3] - d[1], gl.RED, gl.UNSIGNED_BYTE, A.c);
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  };
+  let A = all.get(atlas);
+  const make = (w, h) => { const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  if (!A || A.aw !== aw) {
+    // (CPU canvases: drawn into and read often, never by the GPU.)
+    const c = make(aw, 512);
+    A = {c, x: c.getContext('2d', {willReadFrequently: true}), wy: 0, wh: 512, px: 0, py: 0, rowH: 0, d: null, aw};
+    all.set(atlas, A);
+  }
   const f = UTF8ToString(font), t = UTF8ToString(text), al = UTF8ToString(align), bl = UTF8ToString(baseline), dir = UTF8ToString(direction);
   const ls = UTF8ToString(letter), ws = UTF8ToString(word), kn = UTF8ToString(kerning);
   const join = stroke > 0 ? UTF8ToString(joinName) : '';
-  const key = f + '\u0001' + t + '\u0001' + al + '\u0001' + bl + '\u0001' + dir + '\u0001' + ls + '\u0001' + ws + '\u0001' + kn + '\u0001' + maxWidth + '\u0001' + scale +
-              (stroke > 0 ? '\u0001s' + stroke + '\u0001' + join + '\u0001' + miter : '');
-  let e = A.map.get(key);
-  if (!e) {
-    // (Kept for reading: a read from a GPU canvas would wait for the GPU.)
-    const c = A.scratch, x = c.getContext('2d', {willReadFrequently: true});
-    const setup = () => {
-      x.font = f; x.textAlign = al; x.textBaseline = bl; x.direction = dir;
-      if ('letterSpacing' in x) x.letterSpacing = ls;
-      if ('wordSpacing' in x) x.wordSpacing = ws;
-      if ('fontKerning' in x) x.fontKerning = kn;
-    };
-    setup();
-    const m = x.measureText(t);
-    const shrink = maxWidth >= 0 && m.width > maxWidth && m.width > 0 ? maxWidth / m.width : 1;
-    // A stroke reaches half its width past the outline, more at miter joins.
-    const pad = stroke > 0 ? Math.ceil(stroke * 0.5 * (join === 'miter' ? Math.max(1, miter) : 1) * scale) : 0;
-    const l = Math.floor(-m.actualBoundingBoxLeft * shrink * scale) - 2 - pad, r = Math.ceil(m.actualBoundingBoxRight * shrink * scale) + 2 + pad;
-    const tp = Math.floor(-m.actualBoundingBoxAscent * scale) - 2 - pad, bt = Math.ceil(m.actualBoundingBoxDescent * scale) + 2 + pad;
-    const w = r - l, h = bt - tp;
-    if (!(w > 0 && h > 0) || !t.length) { e = {empty: true}; A.map.set(key, e); return 0; }
-    if (w > atlasSize || h > atlasSize) return 0;
-    if (A.x + w > atlasSize) { A.x = 0; A.y += A.rowH + 1; A.rowH = 0; }
-    if (A.y + h > atlasSize) return -1;
-    if (c.width < w || c.height < h) { c.width = Math.max(c.width, w); c.height = Math.max(c.height, h); }
+  const setup = (x) => {
     x.setTransform(1, 0, 0, 1, 0, 0);
-    x.clearRect(0, 0, c.width, c.height);
-    setup();
+    x.font = f; x.textAlign = al; x.textBaseline = bl; x.direction = dir;
+    if ('letterSpacing' in x) x.letterSpacing = ls;
+    if ('wordSpacing' in x) x.wordSpacing = ws;
+    if ('fontKerning' in x) x.fontKerning = kn;
+  };
+  const draw = (x, bx, by, ox, oy) => {
     x.fillStyle = '#fff'; x.strokeStyle = '#fff';
-    x.setTransform(scale, 0, 0, scale, -l, -tp);
+    x.setTransform(scale, 0, 0, scale, bx + ox, by + oy);
     if (stroke > 0) {
       x.lineWidth = stroke; x.lineJoin = join; x.miterLimit = miter;
       if (maxWidth >= 0) x.strokeText(t, 0, 0, maxWidth); else x.strokeText(t, 0, 0);
     } else if (maxWidth >= 0) x.fillText(t, 0, 0, maxWidth); else x.fillText(t, 0, 0);
-    const gl = GLctx;
-    gl.bindTexture(gl.TEXTURE_2D, GL.textures[tex]);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, A.x, A.y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, x.getImageData(0, 0, w, h));
-    e = {x: A.x, y: A.y, w, h, ox: -l, oy: -tp};
-    A.x += w + 1; A.rowH = Math.max(A.rowH, h);
-    A.map.set(key, e);
-  }
-  if (e.empty) return 0;
+  };
+  const x = A.x;
+  setup(x);
+  const m = x.measureText(t);
+  const shrink = maxWidth >= 0 && m.width > maxWidth && m.width > 0 ? maxWidth / m.width : 1;
+  // A stroke reaches half its width past the outline, more at miter joins.
+  const pad = stroke > 0 ? Math.ceil(stroke * 0.5 * (join === 'miter' ? Math.max(1, miter) : 1) * scale) : 0;
+  const l = Math.floor(-m.actualBoundingBoxLeft * shrink * scale) - 2 - pad, r = Math.ceil(m.actualBoundingBoxRight * shrink * scale) + 2 + pad;
+  const tp = Math.floor(-m.actualBoundingBoxAscent * scale) - 2 - pad, bt = Math.ceil(m.actualBoundingBoxDescent * scale) + 2 + pad;
+  const w = r - l, h = bt - tp;
+  if (!(w > 0 && h > 0) || !t.length) return 0;
+  if (w > aw || h > ah) return -2;
+  if (A.px + w > aw) { A.px = 0; A.py += A.rowH + 1; A.rowH = 0; }
+  if (A.py + h > ah) return -1;
+  const ax = A.px, ay = A.py;
+  A.px += w + 1; A.rowH = Math.max(A.rowH, h);
   const o = out >> 2;
-  HEAPF32[o] = e.x; HEAPF32[o + 1] = e.y; HEAPF32[o + 2] = e.w; HEAPF32[o + 3] = e.h; HEAPF32[o + 4] = e.ox; HEAPF32[o + 5] = e.oy;
+  HEAPF32[o] = ax; HEAPF32[o + 1] = ay; HEAPF32[o + 2] = w; HEAPF32[o + 3] = h; HEAPF32[o + 4] = -l; HEAPF32[o + 5] = -tp;
+  const gl = GLctx;
+  if (h > A.wh) {
+    // Taller than the window: on its own, now.
+    const s = A.tall || (A.tall = make(64, 64)), sx = s.getContext('2d', {willReadFrequently: true});
+    if (s.width < w || s.height < h) { s.width = Math.max(s.width, w); s.height = Math.max(s.height, h); }
+    sx.setTransform(1, 0, 0, 1, 0, 0);
+    sx.clearRect(0, 0, w, h);
+    setup(sx);
+    draw(sx, 0, 0, -l, -tp);
+    gl.bindTexture(gl.TEXTURE_2D, GL.textures[tex]);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, ax, ay, w, h, gl.RED, gl.UNSIGNED_BYTE, s);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    return 1;
+  }
+  if (ay < A.wy || ay + h > A.wy + A.wh) {
+    // The window moves down to this shelf (keeping the rows it shares with
+    // the last window: the shelf's runs so far), or back to the top.
+    Module.cppGpuTextUpload(A, tex);
+    const keep = ay >= A.wy ? Math.max(0, A.wy + A.wh - ay) : 0;
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    if (keep > 0) {
+      x.globalCompositeOperation = 'copy';
+      x.drawImage(A.c, 0, ay - A.wy, aw, keep, 0, 0, aw, keep);
+      x.globalCompositeOperation = 'source-over';
+    }
+    x.clearRect(0, keep, aw, A.wh - keep);
+    A.wy = ay;
+    setup(x);
+  }
+  // Its box only (the gaps between boxes stay clear).
+  const by = ay - A.wy;
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  x.clearRect(ax, by, w, h);
+  x.save();
+  x.beginPath(); x.rect(ax, by, w, h); x.clip();
+  draw(x, ax, by, -l, -tp);
+  x.restore();
+  const d = A.d;
+  if (!d) A.d = [ax, by, ax + w, by + h];
+  else { d[0] = Math.min(d[0], ax); d[1] = Math.min(d[1], by); d[2] = Math.max(d[2], ax + w); d[3] = Math.max(d[3], by + h); }
   return 1;
 });
+// What was drawn into atlas `atlas`'s window since, to its texture `tex`:
+// the alpha, premultiplied white, is the red the R8 texture keeps.
+EM_JS(void, c2d_gpu_text_upload, (int atlas, int tex), {
+  const A = Module.cppGpuTextAtlases && Module.cppGpuTextAtlases.get(atlas);
+  if (A) Module.cppGpuTextUpload(A, tex);
+});
+// The atlas empty again (its texture keeps what it had: nothing names it).
+EM_JS(void, c2d_gpu_text_reset, (int atlas), {
+  const A = Module.cppGpuTextAtlases && Module.cppGpuTextAtlases.get(atlas);
+  if (A) { A.px = A.py = A.rowH = 0; A.d = null; }
+});
+EM_JS(void, c2d_gpu_text_drop, (int atlas), { if (Module.cppGpuTextAtlases) Module.cppGpuTextAtlases.delete(atlas); });
+EM_JS(int, c2d_gpu_max_texture, (), { return GLctx.getParameter(GLctx.MAX_TEXTURE_SIZE) | 0; });
 EM_JS(void, c2d_gpu_premultiply, (int on), { GLctx.pixelStorei(GLctx.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !!on); });
-EM_JS(void, c2d_gpu_text_reset, (), { if (Module.cppGpuText) { Module.cppGpuText.map.clear(); Module.cppGpuText.x = Module.cppGpuText.y = Module.cppGpuText.rowH = 0; } });
 
 namespace {
 using canvas_detail::Matrix;
@@ -168,12 +234,6 @@ using canvas_detail::ClipMask;
 using canvas_detail::GpuSurface;
 using canvas_detail::GpuStyle;
 
-// Gradients by the name their page object has ("\x01g12"), for the GPU,
-// which draws them itself.
-std::unordered_map<std::string, std::weak_ptr<CanvasGradient::Data>>& gradientsByRef() {
-  static auto* m = new std::unordered_map<std::string, std::weak_ptr<CanvasGradient::Data>>();
-  return *m;
-}
 // Each canvas's content version: bumped whenever its calls reach the page,
 // so a GPU canvas knows when its copy of it is out of date.
 std::unordered_map<int, std::uint64_t>& contentVersions() { static auto* m = new std::unordered_map<int, std::uint64_t>(); return *m; }
@@ -231,7 +291,12 @@ struct WebGpu {
   int w = 0, h = 0;
   bool shadowStale = false;  // the GPU has drawn since the shadow last had its pixels
   gl::GLuint textAtlas = 0;
+  int textAtlasId = 0;  // its page-side copy and packer (c2d_gpu_text)
+  // The text atlas is kTextAtlas wide and textAtlasH tall: taller (up to
+  // 8192, if the GPU allows) when a frame's runs did not fit in it.
   static constexpr int kTextAtlas = 2048;
+  int textAtlasH = kTextAtlas;
+  std::uint64_t textResetFrame = ~0ull;
   struct SourceTexture { gl::GLuint tex = 0; std::uint64_t version = ~0ull; int w = 0, h = 0; std::uint64_t used = 0; };
   std::unordered_map<int, SourceTexture> canvases;
   std::unordered_map<std::uint32_t, SourceTexture> images;
@@ -321,12 +386,20 @@ struct WebGpu {
       c2d_gpu_release_element(id.c_str());
       return false;
     }
-    textAtlas = G.texture(gl::RGBA8, kTextAtlas, kTextAtlas, gl::NEAREST);
-    c2d_gpu_text_reset();
+    textAtlas = G.texture(gl::R8, kTextAtlas, textAtlasH, gl::NEAREST);
+    G.coverageAtlas = textAtlas;
+    static int nextAtlasId = 1;
+    if (!textAtlasId) textAtlasId = nextAtlasId++;
+    c2d_gpu_text_reset(textAtlasId);
+    textRuns.clear();
+    // Runs drawn into the atlas's page copy reach its texture before the GPU reads it.
+    G.beforeDraw = [](void* self) { auto* me = static_cast<WebGpu*>(self); c2d_gpu_text_upload(me->textAtlasId, static_cast<int>(me->textAtlas)); };
+    G.beforeDrawArg = this;
     return true;
   }
   ~WebGpu() {
     if (!G.ok) return;
+    if (textAtlasId) c2d_gpu_text_drop(textAtlasId);
     if (textAtlas) G.g.DeleteTextures(1, &textAtlas);
     for (auto& [k, t] : canvases) G.g.DeleteTextures(1, &t.tex);
     for (auto& [k, t] : images) G.g.DeleteTextures(1, &t.tex);
@@ -1055,21 +1128,52 @@ struct WebGpu {
     if (p.colour.a == 0) return true;
     const float scale = std::max(0.0625f, std::round(std::sqrt(std::abs(det)) * 16.f) / 16.f);
     const float lw = stroke ? ws->lineWidth : 0.f;
-    float out[6];
-    const auto place = [&] {
-      return c2d_gpu_text(static_cast<int>(textAtlas), kTextAtlas, ws->font.c_str(), t.c_str(), ws->textAlign.c_str(), ws->textBaseline.c_str(), ws->direction.c_str(),
-                          ws->letterSpacing.c_str(), ws->wordSpacing.c_str(), ws->fontKerning.c_str(), maxWidth, scale, lw, ws->lineJoin.c_str(), ws->miterLimit, out);
-    };
-    int placed = place();
-    if (placed < 0) {
-      G.draw();
-      c2d_gpu_text_reset();
-      placed = place();
+    // Runs already in the atlas are found here, without a call to the page.
+    std::string& key = textKey;
+    key.assign(ws->font.get());
+    key.push_back('\0');
+    key.append(t);
+    const auto addBytes = [&key](const void* v, std::size_t n) { key.append(static_cast<const char*>(v), n); };
+    const char* names[7] = {ws->textAlign.c_str(), ws->textBaseline.c_str(), ws->direction.c_str(), ws->letterSpacing.c_str(), ws->wordSpacing.c_str(),
+                            ws->fontKerning.c_str(), stroke ? ws->lineJoin.c_str() : nullptr};  // (interned: their addresses name them)
+    addBytes(names, sizeof names);
+    const float nums[4] = {maxWidth, scale, lw, stroke ? ws->miterLimit : 0.f};
+    addBytes(nums, sizeof nums);
+    auto found = textRuns.find(key);
+    if (found == textRuns.end()) {
+      TextRun run;
+      int placed = placeText(t, maxWidth, scale, lw, run.at);
+      if (placed == -1) {
+        G.draw();
+        c2d_gpu_text_reset(textAtlasId);
+        textRuns.clear();
+        // Full in this frame and the last as well: a frame's runs do not fit. Taller, then.
+        if (textResetFrame != ~0ull && frame - textResetFrame <= 1 && textAtlasH < std::min(8192, c2d_gpu_max_texture())) {
+          G.g.DeleteTextures(1, &textAtlas);
+          textAtlasH *= 2;
+          textAtlas = G.texture(gl::R8, kTextAtlas, textAtlasH, gl::NEAREST);
+          G.coverageAtlas = textAtlas;
+        }
+        textResetFrame = frame;
+        placed = placeText(t, maxWidth, scale, lw, run.at);
+      }
+      if (placed < 0) return false;
+      run.empty = placed == 0;
+      found = textRuns.emplace(key, run).first;
     }
-    if (placed <= 0) return placed == 0;
+    if (found->second.empty) return true;
+    const float* out = found->second.at;
     const float f[9] = {0, 0, out[2], out[3], x - out[4] / scale, y - out[5] / scale, out[2] / scale, out[3] / scale, 1};
     G.useSolid();
     return G.coverage(textAtlas, out[0], out[1], static_cast<int>(out[2]), static_cast<int>(out[3]), f, m, style(), p.colour);
+  }
+  // The runs the atlas holds, by font, text, layout and scale.
+  struct TextRun { float at[6]; bool empty = false; };
+  std::unordered_map<std::string, TextRun> textRuns;
+  std::string textKey;
+  int placeText(const std::string& t, float maxWidth, float scale, float lw, float* out) {
+    return c2d_gpu_text(textAtlasId, static_cast<int>(textAtlas), kTextAtlas, textAtlasH, ws->font.c_str(), t.c_str(), ws->textAlign.c_str(), ws->textBaseline.c_str(), ws->direction.c_str(),
+                        ws->letterSpacing.c_str(), ws->wordSpacing.c_str(), ws->fontKerning.c_str(), maxWidth, scale, lw, ws->lineJoin.c_str(), ws->miterLimit, out);
   }
   void putImage(const std::uint8_t* rgba, int stride, int dx, int dy, int pw, int ph) { G.put(rgba, stride, dx, dy, IBox{dx, dy, dx + pw, dy + ph}); }
   void clearTo(Color c) { G.clearTo(c); }
