@@ -416,6 +416,7 @@ public:
     // and let whatever is under the pointer overrule it, without the cursor
     // flickering between the two.
     void setCursorShape(CursorShape shape);
+    void loaderPaint();
 
 private:
     struct Impl;

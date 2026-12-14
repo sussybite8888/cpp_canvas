@@ -1328,6 +1328,7 @@ bool Window::open(int width, int height, const std::string& title, std::string& 
   impl_->startMillis = emscripten_get_now();
   impl_->lastFrameMillis = impl_->startMillis;
   open_ = true;
+  loaderPaint();
   return true;
 #else
   close();
@@ -1411,18 +1412,22 @@ bool Window::open(int width, int height, const std::string& title, std::string& 
 
   SDL_StartTextInput();
   open_ = true;
+  loaderPaint();
   return true;
 #endif
+}
+
+void Window::loaderPaint() {
   impl_->canvas->setFillStyle(Color{16, 16, 16, 255});
-  impl_->canvas->beginPath(); // start a new path for the rectangle
-  impl_->canvas->rect(0, 0, impl_->canvas->width(), impl_->canvas->height()); // always clear canvas when initialized
+  impl_->canvas->fillRect(0, 0, impl_->canvas->width(), impl_->canvas->height()); // always clear canvas when initialized
   impl_->canvas->setFillStyle(Color{0, 0, 255, 255});
   impl_->canvas->fillRect(0, 0, impl_->canvas->width(), 32); // fill the rectangle to clear the canvas
-  impl_->canvas->setStrokeStyle(Color{255, 255, 255, 255});
-  impl_->canvas->strokeText("Waiting for application...", 10, 10);
-  impl_->canvas->fill(); // fill the rectangle to clear the canvas
-  impl_->canvas->closePath(); // close the path for the rectangle
-  impl_->canvas->flush(); // flush the drawing commands to the canvas
+  impl_->canvas->setFillStyle(Color{255, 255, 255, 255});
+  impl_->canvas->fillText("Waiting for application...", 10, 10);
+  #ifndef __EMSCRIPTEN__
+  SDL_PumpEvents();
+  #endif
+  present();
 }
 
 void Window::close() {
