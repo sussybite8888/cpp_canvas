@@ -42,15 +42,19 @@ bool parseCssColor(const std::string& text, Color& out);
 /// `ops` is how many drawing calls were recorded, `culled` how many of those
 /// the flush dropped because later drawing covered them completely, and
 /// `flushMillis` what executing the rest cost (the browser consuming the op
-/// stream on the web; the rasterizer natively).
+/// stream on the web; the rasterizer natively). `gpuDraws` is how many draws
+/// a WebGL2 element canvas handed straight to the GPU, never recorded as ops
+/// (always 0 natively, where a GPU canvas still records).
 struct CanvasFrameStats {
     double flushMillis = 0;
     int ops = 0;
     int batches = 0;
     int culled = 0;
+    int gpuDraws = 0;
 };
 
-/// Drawing calls emitted since the frame's stats were last taken.
+/// Drawing calls emitted since the frame's stats were last taken (ops and
+/// GPU draws, including those not flushed yet).
 int canvasOpsEmitted();
 /// How many op codes the counters below are indexed by.
 inline constexpr int kCanvasOpCodes = 96;
@@ -80,6 +84,11 @@ class Canvas;
 bool canvasAttachGpu(Canvas& canvas, void* (*getProc)(const char*));
 /// Flushes a GPU canvas and draws it over the current framebuffer.
 void canvasShowGpu(Canvas& canvas, int width, int height);
+#endif
+#if !defined(CPP_CANVAS_SKIA)
+class Canvas;
+/// Whether `canvas` is drawn with the GPU: natively after canvasAttachGpu, on
+/// the web an element canvas that got WebGL2.
 bool canvasHasGpu(const Canvas& canvas);
 #endif
 
@@ -103,6 +112,26 @@ int canvasRequestRemoteImage(const std::string& url);
 int canvasRemoteImageStatus(int handle, int& width, int& height);
 void canvasReleaseRemoteImage(int handle);
 #endif
+
+/// Rendering errors (a drawing call the page threw on, a GPU shader that would
+/// not compile, a lost WebGL context, a canvas with no 2D context) are shown
+/// in the application's own frame, not only logged: Window::present() paints
+/// them over every frame it shows, natively and in the browser, so they are
+/// seen even where the page's DOM is out of bounds. Each distinct message is
+/// kept once with a count of its repeats, and logged the first time.
+class Canvas;
+struct CanvasError { std::string message; int count = 1; };
+void canvasReportError(const std::string& message);
+std::vector<CanvasError> canvasErrors();
+/// Forgets every error so far (the banner goes until the next one).
+void canvasClearErrors();
+/// Paints the errors over `canvas`, top left, in device pixels; `scale` is
+/// canvas pixels per CSS pixel (or point). For an app that presents a canvas
+/// without Window. False when there was nothing to paint.
+bool canvasDrawErrors(Canvas& canvas, float scale = 1.0f);
+/// On by default. Off keeps errors to the log.
+void canvasShowErrors(bool on);
+bool canvasShowingErrors();
 
 #ifdef CPP_CANVAS_SKIA
 /// The face Skia sets text in (see canvas_skia.cpp).

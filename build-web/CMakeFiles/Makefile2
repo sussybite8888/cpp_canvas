@@ -63,10 +63,12 @@ CMAKE_BINARY_DIR = /Users/darren/cpp_canvas/build-web
 # Directory level rules for the build root directory
 
 # The main recursive "all" target.
+all: CMakeFiles/cpp_canvas.dir/all
 all: CMakeFiles/canvas_demo.dir/all
 .PHONY : all
 
 # The main recursive "codegen" target.
+codegen: CMakeFiles/cpp_canvas.dir/codegen
 codegen: CMakeFiles/canvas_demo.dir/codegen
 .PHONY : codegen
 
@@ -75,22 +77,54 @@ preinstall:
 .PHONY : preinstall
 
 # The main recursive "clean" target.
+clean: CMakeFiles/cpp_canvas.dir/clean
 clean: CMakeFiles/canvas_demo.dir/clean
 .PHONY : clean
+
+#=============================================================================
+# Target rules for target CMakeFiles/cpp_canvas.dir
+
+# All Build rule for target.
+CMakeFiles/cpp_canvas.dir/all:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/cpp_canvas.dir/build.make CMakeFiles/cpp_canvas.dir/depend
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/cpp_canvas.dir/build.make CMakeFiles/cpp_canvas.dir/build
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/darren/cpp_canvas/build-web/CMakeFiles --progress-num=3,4,5,6,7,8 "Built target cpp_canvas"
+.PHONY : CMakeFiles/cpp_canvas.dir/all
+
+# Build rule for subdir invocation for target.
+CMakeFiles/cpp_canvas.dir/rule: cmake_check_build_system
+	$(CMAKE_COMMAND) -E cmake_progress_start /Users/darren/cpp_canvas/build-web/CMakeFiles 6
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 CMakeFiles/cpp_canvas.dir/all
+	$(CMAKE_COMMAND) -E cmake_progress_start /Users/darren/cpp_canvas/build-web/CMakeFiles 0
+.PHONY : CMakeFiles/cpp_canvas.dir/rule
+
+# Convenience name for target.
+cpp_canvas: CMakeFiles/cpp_canvas.dir/rule
+.PHONY : cpp_canvas
+
+# codegen rule for target.
+CMakeFiles/cpp_canvas.dir/codegen:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/cpp_canvas.dir/build.make CMakeFiles/cpp_canvas.dir/codegen
+.PHONY : CMakeFiles/cpp_canvas.dir/codegen
+
+# clean rule for target.
+CMakeFiles/cpp_canvas.dir/clean:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/cpp_canvas.dir/build.make CMakeFiles/cpp_canvas.dir/clean
+.PHONY : CMakeFiles/cpp_canvas.dir/clean
 
 #=============================================================================
 # Target rules for target CMakeFiles/canvas_demo.dir
 
 # All Build rule for target.
-CMakeFiles/canvas_demo.dir/all:
+CMakeFiles/canvas_demo.dir/all: CMakeFiles/cpp_canvas.dir/all
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/canvas_demo.dir/build.make CMakeFiles/canvas_demo.dir/depend
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/canvas_demo.dir/build.make CMakeFiles/canvas_demo.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/darren/cpp_canvas/build-web/CMakeFiles --progress-num=1,2,3,4 "Built target canvas_demo"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/Users/darren/cpp_canvas/build-web/CMakeFiles --progress-num=1,2 "Built target canvas_demo"
 .PHONY : CMakeFiles/canvas_demo.dir/all
 
 # Build rule for subdir invocation for target.
 CMakeFiles/canvas_demo.dir/rule: cmake_check_build_system
-	$(CMAKE_COMMAND) -E cmake_progress_start /Users/darren/cpp_canvas/build-web/CMakeFiles 4
+	$(CMAKE_COMMAND) -E cmake_progress_start /Users/darren/cpp_canvas/build-web/CMakeFiles 8
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 CMakeFiles/canvas_demo.dir/all
 	$(CMAKE_COMMAND) -E cmake_progress_start /Users/darren/cpp_canvas/build-web/CMakeFiles 0
 .PHONY : CMakeFiles/canvas_demo.dir/rule

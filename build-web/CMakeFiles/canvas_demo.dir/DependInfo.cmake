@@ -8,9 +8,7 @@ set(CMAKE_DEPENDS_LANGUAGES
 
 # The set of dependency files which are needed:
 set(CMAKE_DEPENDS_DEPENDENCY_FILES
-  "/Users/darren/cpp_canvas/canvas.cpp" "CMakeFiles/canvas_demo.dir/canvas.cpp.o" "gcc" "CMakeFiles/canvas_demo.dir/canvas.cpp.o.d"
   "/Users/darren/cpp_canvas/main.cpp" "CMakeFiles/canvas_demo.dir/main.cpp.o" "gcc" "CMakeFiles/canvas_demo.dir/main.cpp.o.d"
-  "/Users/darren/cpp_canvas/svg.cpp" "CMakeFiles/canvas_demo.dir/svg.cpp.o" "gcc" "CMakeFiles/canvas_demo.dir/svg.cpp.o.d"
   )
 
 # Targets to which this target links which contain Fortran sources.

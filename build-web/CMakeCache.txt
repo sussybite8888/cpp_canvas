@@ -19,7 +19,7 @@ CMAKE_ADDR2LINE:FILEPATH=CMAKE_ADDR2LINE-NOTFOUND
 
 //Choose the type of build, options are: None Debug Release RelWithDebInfo
 // MinSizeRel ...
-CMAKE_BUILD_TYPE:STRING=
+CMAKE_BUILD_TYPE:STRING=Release
 
 //Enable/Disable color output during build.
 CMAKE_COLOR_MAKEFILE:BOOL=ON
@@ -67,13 +67,13 @@ CMAKE_EXPORT_COMPILE_COMMANDS:BOOL=
 CMAKE_FIND_PACKAGE_REDIRECTS_DIR:STATIC=/Users/darren/cpp_canvas/build-web/CMakeFiles/pkgRedirects
 
 //Install path prefix, prepended onto install directories.
-CMAKE_INSTALL_PREFIX:PATH=/opt/homebrew/Cellar/emscripten/5.0.4/libexec/cache/sysroot
+CMAKE_INSTALL_PREFIX:PATH=/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot
 
 //Path to a program.
 CMAKE_LINKER:FILEPATH=/usr/bin/ld
 
 //Path to a program.
-CMAKE_MAKE_PROGRAM:FILEPATH=/usr/bin/make
+CMAKE_MAKE_PROGRAM:FILEPATH=/opt/homebrew/bin/gmake
 
 //Flags used by the linker during the creation of modules during
 // all build types.
@@ -166,14 +166,28 @@ CMAKE_STRIP:FILEPATH=/usr/bin/strip
 //Path to a program.
 CMAKE_TAPI:FILEPATH=CMAKE_TAPI-NOTFOUND
 
-//No help, variable specified on the command line.
-CMAKE_TOOLCHAIN_FILE:UNINITIALIZED=/opt/homebrew/Cellar/emscripten/5.0.4/libexec/cmake/Modules/Platform/Emscripten.cmake
+//The CMake toolchain file
+CMAKE_TOOLCHAIN_FILE:FILEPATH=/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cmake/Modules/Platform/Emscripten.cmake
 
 //If this value is on, makefiles will be generated without the
 // .SILENT directive, and all commands will be echoed to the console
 // during the make.  This is useful for debugging only. With Visual
 // Studio IDE projects all commands are done without /nologo.
 CMAKE_VERBOSE_MAKEFILE:BOOL=FALSE
+
+//Build the demo program
+CPP_CANVAS_BUILD_DEMO:BOOL=ON
+
+//Build the tests and the benchmark (native only)
+CPP_CANVAS_BUILD_TESTS:BOOL=ON
+
+//Browser build: draw with Skia in WebGL instead of the page's
+// Canvas2D
+CPP_CANVAS_SKIA:BOOL=OFF
+
+//Prebuilt Skia static libraries for wasm32-emscripten (rust-skia
+// 0.153.3 binaries)
+CPP_CANVAS_SKIA_DIR:PATH=/Users/darren/cpp_canvas/skia-wasm
 
 //Force C/C++ compiler
 EMSCRIPTEN_FORCE_COMPILERS:BOOL=ON

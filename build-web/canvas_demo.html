@@ -1,16 +1,1 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>C++ Canvas demo</title>
-    <style>
-      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #e2e8f0; }
-      canvas { max-width: calc(100vw - 32px); height: auto; box-shadow: 0 12px 40px #0f172a33; }
-    </style>
-  </head>
-  <body>
-    <canvas id="canvas"></canvas>
-    <script async type="text/javascript" src="canvas_demo.js"></script>
-  </body>
-</html>
+<!doctypehtml><html lang=en><head><meta charset=utf-8><meta content="width=device-width,initial-scale=1,user-scalable=no"name=viewport><title>C++ Canvas demo</title><style>body,html{margin:0;height:100%;overflow:hidden;background:#0f172a}canvas{display:block;width:100vw;height:100vh;touch-action:none}#loading{position:fixed;inset:0;display:grid;place-items:center;color:#94a3b8;font:14px system-ui,sans-serif;pointer-events:none}</style></head><body><canvas id=canvas></canvas><div id=loading>Loading…</div><script>(()=>{let e=!1;const o=o=>{if(!e&&window.Module&&Module.cppCanvasError)return void Module.cppCanvasError(o);console.error(o);let n=document.getElementById("early-error");n||(n=document.createElement("div"),n.id="early-error",n.setAttribute("role","alert"),n.style.cssText="position:fixed;left:8px;top:8px;z-index:2147483647;max-width:calc(100vw - 16px);padding:8px 10px;background:rgba(150,0,0,.94);color:#fff;font:12px/1.45 ui-monospace,Menlo,monospace;border-radius:4px;white-space:pre-wrap",document.body.appendChild(n)),n.textContent+=(n.textContent?"\n":"")+o};window.addEventListener("error",e=>o("[page] "+(e.message||e.error||"error")+(e.filename?" ("+e.filename.split("/").pop().split("?")[0]+":"+e.lineno+")":""))),window.addEventListener("unhandledrejection",e=>o("[page] "+(e.reason&&e.reason.message?e.reason.message:e.reason))),window.Module=window.Module||{},Module.onAbort=n=>{e=!0,o("[wasm] aborted: "+n)},Module.onRuntimeInitialized=()=>{const e=document.getElementById("loading");e&&e.remove()}})()</script><script async src=canvas_demo.js></script></body></html>

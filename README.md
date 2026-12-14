@@ -20,7 +20,9 @@ fallback.
 ```sh
 cmake -S . -B build && cmake --build build
 ./build/canvas_demo            # writes canvas-demo.ppm
-./build/canvas_demo --window   # an interactive SDL window
+./build/canvas_demo --window   # the interactive demo and stress test
+./build/canvas_demo --bench 300 --scene commands --kind circles --count 5000 --gpu 0
+                               # frame times for one test, in a hidden window
 ./build/canvas_tests           # native tests
 ./build/canvas_bench           # rasterizer benchmark (--nocull to disable culling)
 ```
@@ -34,6 +36,16 @@ Browser build:
 emcmake cmake -S . -B build-web && cmake --build build-web
 python3 -m http.server -d build-web 8080   # then open /canvas_demo.html
 ```
+
+The demo has three scenes: a showcase of the API; *canvas commands*, which
+draws N moving items of one kind (rects, circles, lines, paths, text, images,
+gradients or a mix); and *animated SVG*, which draws N SMIL documents. Its
+panel switches the scene, the kind, the count (type a number, or use the
+presets), the GPU (OpenGL or software natively, WebGL2 or Canvas 2D in a
+browser) and culling, live. It shows fps, frame time and the ops each frame
+recorded. In a browser the settings stay in the URL
+(`?scene=commands&kind=text&count=10000&canvas-gpu=0`). Natively they are
+flags (`--scene`, `--kind`, `--count`, `--svg`, `--svgs`, `--gpu`, `--cull`).
 
 Skia build: `emcmake cmake -S . -B build-skia -DCPP_CANVAS_SKIA=ON
 -DCPP_CANVAS_SKIA_DIR=<rust-skia wasm32-unknown-emscripten 0.153.3 binaries>`.
@@ -207,12 +219,19 @@ longer waits for the GPU.
     re-kept as they are drawn again.
   - Up to four clips are tested per pixel (paths, exact circles). Beyond
     four, the clips become a mask.
-  - Large rects and circles use a small shader of their own, and other
-    rects, circles and paths a second one.
+  - Large rects and circles use a small shader of their own, other rects,
+    circles and paths a second one, and images and text a third.
+  - Text, filled or stroked, is drawn once per run into an atlas, at the
+    scale of its transform, and placed through that transform.
+  - Images are kept premultiplied and filtered by the GPU's sampler.
+  - The shapes recorded in a frame go to the GPU in a texture the vertex
+    shader reads. Each draw call sets only where its run starts: setting
+    up vertex attributes per draw costs the browser far more.
 - **What it hands to the browser's 2D canvas:** patterns, shadows, filters,
-  composite operations other than source-over, `strokeText`, remote images
-  and layers. These are replayed on a hidden 2D canvas, with the pixels
-  copied each way, so a frame full of them is slower than without the GPU.
+  composite operations other than source-over, dashed `strokeText`, remote
+  images and layers. These are replayed on a hidden 2D canvas. The whole canvas is
+  copied there and back for each one, so a frame that has any of them is
+  slower than without the GPU.
 - **Accuracy:** the conformance scenes match Chrome's 2D canvas to within
   3/255 mean. Miter joins drawn round are the largest difference.
 - **Speed (Apple M2, Chrome, main-thread time per frame):** each row's
@@ -233,6 +252,24 @@ longer waits for the GPU.
   `circle()` call; a canvas takes three setters, `beginPath`, `arc`, `fill`
   and `stroke`. Stars cost about the same in both, and polylines are faster
   here.
+
+## Rendering errors
+
+A rendering error is shown in the application's own frame, not only logged. These are the errors:
+
+- a drawing call the page threw on (it is skipped, and the calls after it run)
+- a GPU shader that would not compile or link (the canvas then draws without the GPU)
+- a lost WebGL context on a GPU element canvas (`Window` rebuilds the canvas on a fresh element)
+- a canvas the page could give no 2D context
+
+`Window::present()` paints them in a red banner at the top left of every frame it shows, natively and in a browser alike. The banner is drawn with the canvas itself, so it appears even when the page's DOM is not the app's to change. Each distinct message is listed once, with a count of its repeats, and is logged the first time it happens (stderr natively, `console.error` on the web).
+
+The page falls back to a `<div>` over the canvas only when the canvas can show nothing: it has no 2D context, or there is no context at all under Skia.
+
+- `canvasReportError(message)` adds an app's own errors.
+- `canvasErrors()` lists the errors, and `canvasClearErrors()` empties the list.
+- `canvasDrawErrors(canvas, scale)` paints the banner, for an app that presents a canvas without `Window`.
+- `canvasShowErrors(false)` keeps errors in the log only.
 
 ## API beyond the original
 

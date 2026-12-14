@@ -23,6 +23,7 @@
 #include "detail/path2d_impl.h"
 
 #include "detail/paint_objects.h"
+#include "detail/errors.h"
 
 
 #ifdef __EMSCRIPTEN__

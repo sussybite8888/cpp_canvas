@@ -1,9 +1,9 @@
-set(CMAKE_HOST_SYSTEM "Darwin-24.6.0")
+set(CMAKE_HOST_SYSTEM "Darwin-25.6.0")
 set(CMAKE_HOST_SYSTEM_NAME "Darwin")
-set(CMAKE_HOST_SYSTEM_VERSION "24.6.0")
+set(CMAKE_HOST_SYSTEM_VERSION "25.6.0")
 set(CMAKE_HOST_SYSTEM_PROCESSOR "arm64")
 
-include("/opt/homebrew/Cellar/emscripten/5.0.4/libexec/cmake/Modules/Platform/Emscripten.cmake")
+include("/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cmake/Modules/Platform/Emscripten.cmake")
 
 set(CMAKE_SYSTEM "Emscripten-1")
 set(CMAKE_SYSTEM_NAME "Emscripten")

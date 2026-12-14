@@ -187,6 +187,11 @@ EM_JS(void, web_set_cursor, (const char* element, const char* shape), {
   const node = document.getElementById(UTF8ToString(element));
   if (node) node.style.cursor = UTF8ToString(shape);
 });
+// Whether the page lost the GPU canvas's WebGL context since last asked
+// (detail/webgpu.h sets it): the element is then swapped for a fresh one.
+EM_JS(int, web_take_gpu_lost, (), { const lost = !!Module.cppGpuLost; Module.cppGpuLost = false; return lost ? 1 : 0; });
+// Window::setAccelerated on the page: read by the next element Canvas.
+EM_JS(void, web_set_gpu, (int on), { Module.cppCanvasGpu = !!on; });
 // Swaps the element for a shallow copy -- same id, class, style and inline
 // handlers, but no context and no listeners -- so the next getContext on it
 // can take new options. The old one keeps its context until it is collected.
@@ -512,6 +517,10 @@ struct Window::Impl {
   // What setDesynchronized asked for. See elementDesynchronized for what the
   // page actually has.
   bool desynchronized = false;
+  // setAccelerated changed the GPU choice on an open page: the element is
+  // swapped for a fresh one (a WebGL element can never have a 2D context, nor
+  // the reverse) at the next refreshGeometry.
+  bool gpuSwap = false;
   // What setInputGuard asked for. Only the browser handlers read it.
   bool inputGuard = false;
   // Whether the event being handled came from the browser (web_trust_watch).
@@ -789,14 +798,21 @@ struct Window::Impl {
     // the browser has not given it back. A browser only tries for so long, and
     // a context whose tries were all spent with the GPU still down would stay
     // lost for good with nothing else to shift it.
-    const bool wantFreshElement = elementDesynchronized != desynchronized ||
+    if (web_take_gpu_lost()) gpuSwap = true;
+    const bool wantFreshElement = elementDesynchronized != desynchronized || gpuSwap ||
                                   canvasCheckContexts() == CanvasContexts::LostTooLong;
     // A finger still down holds off the swap: its touchmove and touchend go
     // to the element it landed on, and a detached one passes them to nobody.
     const bool swapElement =
         canvas && wantFreshElement && touches.empty() && pendingTouches.empty();
 #endif
-    if (swapElement) replaceElement();
+    if (swapElement) {
+      // The old canvas goes first, while its GL context is still the
+      // current one its textures are deleted from.
+      canvas.reset();
+      gpuSwap = false;
+      replaceElement();
+    }
     if (wantPixelW != pixelWidth || wantPixelH != pixelHeight || !canvas || swapElement) {
       pixelWidth = wantPixelW;
       pixelHeight = wantPixelH;
@@ -1593,10 +1609,45 @@ void Window::setRenderScale(double scale) {
 
 bool Window::desynchronized() const { return impl_->desynchronized; }
 
-void Window::setAccelerated(bool on) { impl_->accelerated = on; }
-bool Window::accelerated() const {
+void Window::setAccelerated(bool on) {
 #ifdef __EMSCRIPTEN__
+  impl_->accelerated = on;
+#ifndef CPP_CANVAS_SKIA
+  web_set_gpu(on ? 1 : 0);
+  if (!open_ || accelerated() == on) return;
+  // Now if it can be; otherwise each pump retries until no finger is down.
+  impl_->gpuSwap = true;
+  impl_->refreshGeometry();
+#endif
+#else
+  impl_->accelerated = on;
+  if (!open_ || accelerated() == on) return;
+  // Whether a window can have a GL context is fixed when it is made, so it is
+  // made again: same place, size, title and visibility, and the clock carries
+  // on from where it was.
+  int x = 0, y = 0, w = 0, h = 0;
+  SDL_GetWindowPosition(impl_->window, &x, &y);
+  SDL_GetWindowSize(impl_->window, &w, &h);
+  const std::string title = SDL_GetWindowTitle(impl_->window);
+  const bool visible = !impl_->hidden;
+  const Uint64 now = SDL_GetPerformanceCounter();
+  const Uint64 sinceStart = now - impl_->startCounter, sinceFrame = now - impl_->lastFrameCounter;
+  std::string error;
+  if (!open(w, h, title, error, visible)) {
+    canvasReportError("[window] could not reopen the window " + std::string(on ? "with" : "without") + " the GPU: " + error);
+    return;
+  }
+  SDL_SetWindowPosition(impl_->window, x, y);
+  const Uint64 after = SDL_GetPerformanceCounter();
+  impl_->startCounter = after - sinceStart;
+  impl_->lastFrameCounter = after - sinceFrame;
+#endif
+}
+bool Window::accelerated() const {
+#if defined(__EMSCRIPTEN__) && defined(CPP_CANVAS_SKIA)
   return false;
+#elif defined(__EMSCRIPTEN__)
+  return impl_->canvas && canvasHasGpu(*impl_->canvas);
 #else
   return impl_->gl != nullptr;
 #endif
@@ -1615,6 +1666,9 @@ void Window::setInputGuard(bool on) { impl_->inputGuard = on; }
 void Window::present() {
 #ifdef __EMSCRIPTEN__
   if (!open_) return;
+  // Rendering errors over the frame, in the canvas itself: the page's DOM
+  // may not be the app's to draw on.
+  if (impl_->canvas && impl_->pointWidth > 0) canvasDrawErrors(*impl_->canvas, static_cast<float>(impl_->pixelWidth / impl_->pointWidth));
   // The frame's drawing calls have been accumulating in wasm memory; this is
   // where they become calls on the page's 2D context. Nothing below this line
   // draws, so it is the last point at which they can be handed over, and
@@ -1633,6 +1687,8 @@ void Window::present() {
   // should reach the OS.
   impl_->applyCursor();
   if (!impl_->canvas) return;
+  // Rendering errors over the frame, in the canvas itself (see canvasDrawErrors).
+  if (!impl_->hidden && impl_->pointWidth > 0) canvasDrawErrors(*impl_->canvas, static_cast<float>(impl_->pixelWidth / impl_->pointWidth));
   if (impl_->gl) {
     // The canvas is a texture already: drawn over the window, stretched to
     // the drawable as the renderer would.

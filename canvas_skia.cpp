@@ -27,6 +27,7 @@
 // Path2D, the gradient and pattern objects and CSS parsing are shared with
 // the other backends.
 #include "detail/paint_objects.h"
+#include "detail/errors.h"
 #include "detail/path2d_impl.h"
 
 #include <emscripten.h>
@@ -131,7 +132,11 @@ EM_JS(void, skia_present_raster, (const char* element, const std::uint8_t* pixel
   if (canvas.width !== w) canvas.width = w;
   if (canvas.height !== h) canvas.height = h;
   const ctx = canvas.getContext('2d', {alpha: false});
-  if (!ctx) return;
+  if (!ctx) {
+    const m = '[canvas] canvas #' + canvas.id + ' has neither a usable WebGL nor a 2D context; nothing can be shown on it';
+    if (Module.cppCanvasErrorDom) Module.cppCanvasErrorDom(m); else console.error(m);
+    return;
+  }
   const data = new ImageData(new Uint8ClampedArray(HEAPU8.buffer, pixels, w * h * 4).slice(), w, h);
   ctx.putImageData(data, 0, 0);
 });

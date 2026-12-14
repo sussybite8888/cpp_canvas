@@ -56,6 +56,11 @@ EM_JS(int, c2d_create, (const char* element, int width, int height, int virtualC
   surface.width = width; surface.height = height;
   if (ctx) { if (ctx.reset) ctx.reset(); }
   else { surface.addEventListener('contextlost', Module.cppCanvasLoss.note); ctx = surface.getContext('2d', options); }
+  if (!ctx) {
+    const m = '[canvas] ' + (virtualCanvas ? 'an offscreen canvas' : 'canvas #' + surface.id) + ' (' + width + 'x' + height + ') has no 2D context; what is drawn on it is lost';
+    // Nothing drawn on this canvas can show, the error included: over it instead.
+    if (Module.cppCanvasErrorDom) Module.cppCanvasErrorDom(m); else console.error(m);
+  }
   const entry = {surface, ctx, main: !virtualCanvas, layers: []};
   if (entry.main) Module.cppCanvasMain = entry;
   // Ids are reused, so the table does not grow with every canvas ever made.
@@ -216,7 +221,8 @@ EM_JS(void, c2d_flush, (int id, const int* ops, int count, const char* text, con
       case 61: break;
     }
     } catch (e) {
-      if (!Module.cppCanvasThrew) { Module.cppCanvasThrew = true; console.warn('[canvas] a drawing call threw and was skipped (reported once):', e); }
+      const m = '[canvas] a drawing call failed and was skipped: ' + (e && e.message ? e.message : e);
+      if (Module.cppCanvasError) Module.cppCanvasError(m); else console.error(m, e);
     }
   }
 });

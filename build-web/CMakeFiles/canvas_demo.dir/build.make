@@ -76,59 +76,29 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: CMakeFiles/canvas_demo.dir/flags.make
 CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp
 CMakeFiles/canvas_demo.dir/main.cpp.o: CMakeFiles/canvas_demo.dir/compiler_depend.ts
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/darren/cpp_canvas/build-web/CMakeFiles --progress-num=$(CMAKE_PROGRESS_1) "Building CXX object CMakeFiles/canvas_demo.dir/main.cpp.o"
-	/opt/homebrew/Cellar/emscripten/5.0.4/libexec/em++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/canvas_demo.dir/main.cpp.o -MF CMakeFiles/canvas_demo.dir/main.cpp.o.d -o CMakeFiles/canvas_demo.dir/main.cpp.o -c /Users/darren/cpp_canvas/main.cpp
+	/opt/homebrew/Cellar/emscripten/7.0.1/libexec/em++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/canvas_demo.dir/main.cpp.o -MF CMakeFiles/canvas_demo.dir/main.cpp.o.d -o CMakeFiles/canvas_demo.dir/main.cpp.o -c /Users/darren/cpp_canvas/main.cpp
 
 CMakeFiles/canvas_demo.dir/main.cpp.i: cmake_force
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing CXX source to CMakeFiles/canvas_demo.dir/main.cpp.i"
-	/opt/homebrew/Cellar/emscripten/5.0.4/libexec/em++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -E /Users/darren/cpp_canvas/main.cpp > CMakeFiles/canvas_demo.dir/main.cpp.i
+	/opt/homebrew/Cellar/emscripten/7.0.1/libexec/em++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -E /Users/darren/cpp_canvas/main.cpp > CMakeFiles/canvas_demo.dir/main.cpp.i
 
 CMakeFiles/canvas_demo.dir/main.cpp.s: cmake_force
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling CXX source to assembly CMakeFiles/canvas_demo.dir/main.cpp.s"
-	/opt/homebrew/Cellar/emscripten/5.0.4/libexec/em++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -S /Users/darren/cpp_canvas/main.cpp -o CMakeFiles/canvas_demo.dir/main.cpp.s
-
-CMakeFiles/canvas_demo.dir/canvas.cpp.o: CMakeFiles/canvas_demo.dir/flags.make
-CMakeFiles/canvas_demo.dir/canvas.cpp.o: /Users/darren/cpp_canvas/canvas.cpp
-CMakeFiles/canvas_demo.dir/canvas.cpp.o: CMakeFiles/canvas_demo.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/darren/cpp_canvas/build-web/CMakeFiles --progress-num=$(CMAKE_PROGRESS_2) "Building CXX object CMakeFiles/canvas_demo.dir/canvas.cpp.o"
-	/opt/homebrew/Cellar/emscripten/5.0.4/libexec/em++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/canvas_demo.dir/canvas.cpp.o -MF CMakeFiles/canvas_demo.dir/canvas.cpp.o.d -o CMakeFiles/canvas_demo.dir/canvas.cpp.o -c /Users/darren/cpp_canvas/canvas.cpp
-
-CMakeFiles/canvas_demo.dir/canvas.cpp.i: cmake_force
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing CXX source to CMakeFiles/canvas_demo.dir/canvas.cpp.i"
-	/opt/homebrew/Cellar/emscripten/5.0.4/libexec/em++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -E /Users/darren/cpp_canvas/canvas.cpp > CMakeFiles/canvas_demo.dir/canvas.cpp.i
-
-CMakeFiles/canvas_demo.dir/canvas.cpp.s: cmake_force
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling CXX source to assembly CMakeFiles/canvas_demo.dir/canvas.cpp.s"
-	/opt/homebrew/Cellar/emscripten/5.0.4/libexec/em++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -S /Users/darren/cpp_canvas/canvas.cpp -o CMakeFiles/canvas_demo.dir/canvas.cpp.s
-
-CMakeFiles/canvas_demo.dir/svg.cpp.o: CMakeFiles/canvas_demo.dir/flags.make
-CMakeFiles/canvas_demo.dir/svg.cpp.o: /Users/darren/cpp_canvas/svg.cpp
-CMakeFiles/canvas_demo.dir/svg.cpp.o: CMakeFiles/canvas_demo.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/Users/darren/cpp_canvas/build-web/CMakeFiles --progress-num=$(CMAKE_PROGRESS_3) "Building CXX object CMakeFiles/canvas_demo.dir/svg.cpp.o"
-	/opt/homebrew/Cellar/emscripten/5.0.4/libexec/em++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/canvas_demo.dir/svg.cpp.o -MF CMakeFiles/canvas_demo.dir/svg.cpp.o.d -o CMakeFiles/canvas_demo.dir/svg.cpp.o -c /Users/darren/cpp_canvas/svg.cpp
-
-CMakeFiles/canvas_demo.dir/svg.cpp.i: cmake_force
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing CXX source to CMakeFiles/canvas_demo.dir/svg.cpp.i"
-	/opt/homebrew/Cellar/emscripten/5.0.4/libexec/em++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -E /Users/darren/cpp_canvas/svg.cpp > CMakeFiles/canvas_demo.dir/svg.cpp.i
-
-CMakeFiles/canvas_demo.dir/svg.cpp.s: cmake_force
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling CXX source to assembly CMakeFiles/canvas_demo.dir/svg.cpp.s"
-	/opt/homebrew/Cellar/emscripten/5.0.4/libexec/em++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -S /Users/darren/cpp_canvas/svg.cpp -o CMakeFiles/canvas_demo.dir/svg.cpp.s
+	/opt/homebrew/Cellar/emscripten/7.0.1/libexec/em++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -S /Users/darren/cpp_canvas/main.cpp -o CMakeFiles/canvas_demo.dir/main.cpp.s
 
 # Object files for target canvas_demo
 canvas_demo_OBJECTS = \
-"CMakeFiles/canvas_demo.dir/main.cpp.o" \
-"CMakeFiles/canvas_demo.dir/canvas.cpp.o" \
-"CMakeFiles/canvas_demo.dir/svg.cpp.o"
+"CMakeFiles/canvas_demo.dir/main.cpp.o"
 
 # External object files for target canvas_demo
 canvas_demo_EXTERNAL_OBJECTS =
 
 canvas_demo.html: CMakeFiles/canvas_demo.dir/main.cpp.o
-canvas_demo.html: CMakeFiles/canvas_demo.dir/canvas.cpp.o
-canvas_demo.html: CMakeFiles/canvas_demo.dir/svg.cpp.o
 canvas_demo.html: CMakeFiles/canvas_demo.dir/build.make
+canvas_demo.html: libcpp_canvas.a
+canvas_demo.html: /Users/darren/cpp_canvas/shell.html
 canvas_demo.html: CMakeFiles/canvas_demo.dir/link.txt
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/Users/darren/cpp_canvas/build-web/CMakeFiles --progress-num=$(CMAKE_PROGRESS_4) "Linking CXX executable canvas_demo.html"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/Users/darren/cpp_canvas/build-web/CMakeFiles --progress-num=$(CMAKE_PROGRESS_2) "Linking CXX executable canvas_demo.html"
 	$(CMAKE_COMMAND) -E cmake_link_script CMakeFiles/canvas_demo.dir/link.txt --verbose=$(VERBOSE)
 
 # Rule to build all files generated by this target.

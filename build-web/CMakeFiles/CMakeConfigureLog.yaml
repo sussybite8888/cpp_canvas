@@ -8,5 +8,5 @@ events:
       - "CMakeLists.txt:2 (project)"
     message: |
       The target system is: Emscripten - 1 - x86
-      The host system is: Darwin - 24.6.0 - arm64
+      The host system is: Darwin - 25.6.0 - arm64
 ...

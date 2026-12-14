@@ -32,7 +32,7 @@ void Canvas::flush() {
 }
 void Canvas::setCulling(bool enabled) { cullingEnabled_ = enabled; }
 
-int canvasOpsEmitted() { return gFrameStats.ops + opBuffer().count; }
+int canvasOpsEmitted() { return gFrameStats.ops + gFrameStats.gpuDraws + opBuffer().count; }
 const int* canvasOpTypeCounts() { return gOpTypeCounts; }
 CanvasFrameStats canvasTakeFrameStats() {
   const CanvasFrameStats taken = gFrameStats;
@@ -521,7 +521,7 @@ struct GpuGenericScope {
   std::optional<GpuGenericScope> gpuScope_; \
   if (ops_->gpu) { \
     ops_->gpu->use(web_); \
-    if (!ops_->gpu->generic && (fast)) { ops_->gpu->shadowStale = true; return; } \
+    if (!ops_->gpu->generic && (fast)) { ops_->gpu->shadowStale = true; ++gFrameStats.gpuDraws; return; } \
     gpuScope_.emplace(*this); \
     gpuSyncPath(); \
   }
@@ -754,7 +754,7 @@ void Canvas::setImageSmoothingEnabled(bool a) { STATE(kSmoothingBit, smoothing, 
 void Canvas::setImageSmoothingQuality(const std::string& s) { if (s != "low" && s != "medium" && s != "high") return; STATE(kSmoothingQualityBit, smoothingQuality, s); }
 
 void Canvas::clear(Color c) {
-  if (ops_->gpu && !ops_->gpu->generic) { ops_->gpu->clearTo(c); ops_->gpu->shadowStale = true; return; }
+  if (ops_->gpu && !ops_->gpu->generic) { ops_->gpu->clearTo(c); ops_->gpu->shadowStale = true; ++gFrameStats.gpuDraws; return; }
   // Everything already buffered for this canvas is overwritten; it goes
   // anyway (the cull drops it), so that the state it set still reaches the page.
   OP(58, {}, css(c).c_str());
@@ -777,6 +777,9 @@ void Canvas::fillRect(float a, float b, float c, float d) {
   if (!finiteArgs({a, b, c, d})) return;
   GPU_DRAW(ops_->gpu->fillRect(a, b, c, d))
   sync(kFillBits);
+  // A gradient or pattern sits in user space: the page has to paint under
+  // this transform, not one the geometry could be mapped into.
+  if (web_.fillObject) movePageTo(web_.matrix);
   float box[4], inner[4];
   bool axis;
   rectBoxes(web_.matrix, a, b, c, d, box, inner, axis);
@@ -886,7 +889,7 @@ bool pathBoxes(const Path2D& p, const std::array<double, 6>& m, float box[4], fl
 }  // namespace
 
 void Canvas::fill() {
-  if (ops_->gpu && ops_->gpu->fastCircle(web_, 0)) { ops_->gpu->shadowStale = true; return; }
+  if (ops_->gpu && ops_->gpu->fastCircle(web_, 0)) { ops_->gpu->shadowStale = true; ++gFrameStats.gpuDraws; return; }
   static const std::string kNonzero = "nonzero";
   fill(kNonzero);
 }
@@ -899,6 +902,10 @@ void Canvas::fill(const std::string& s) {
   const bool occ = solidShape && pathUniform_ && styleOpaque(cssFill(web_), web_.fillObject) && s != "evenodd";
   if (paintCachedPath(0, s == "evenodd")) { notePaint(0, box, occ, inner); return; }
   preparePagePath(true);
+  // The path is fixed on the page in device space once sent; a gradient or
+  // pattern is placed by the transform the fill happens under (as cpp
+  // callers set it), which the page may not be at yet.
+  if (web_.fillObject) movePageTo(web_.matrix);
   OP(44, {}, s.c_str());
   notePaint(0, box, occ, inner);
   lastMeta(BUF).usesPagePath = true;
@@ -912,7 +919,7 @@ void Canvas::desaturate(const std::string& s) {
   restore();
 }
 void Canvas::stroke() {
-  if (ops_->gpu && ops_->gpu->fastCircle(web_, 1)) { ops_->gpu->shadowStale = true; return; }
+  if (ops_->gpu && ops_->gpu->fastCircle(web_, 1)) { ops_->gpu->shadowStale = true; ++gFrameStats.gpuDraws; return; }
   GPU_DRAW(ops_->gpu->drawCurrent(1, false))
   sync(kStrokeBits);
   float box[4], inner[4];
@@ -975,6 +982,7 @@ void Canvas::fill(const Path2D& p, const std::string& s) {
   sync(kFillBits);
   float box[4], inner[4];
   const bool solidShape = pathBoxes(p, web_.matrix, box, inner);
+  if (web_.fillObject) movePageTo(web_.matrix);  // see fillRect
   emitPathAt(p, 0, s == "evenodd");
   notePaint(0, box, solidShape && styleOpaque(cssFill(web_), web_.fillObject) && s != "evenodd", inner);
 }
@@ -1051,6 +1059,7 @@ void Canvas::fillText(const std::string& s, float a, float b, float c) {
   if (!finiteArgs({a, b}) || c == 0 || std::isnan(c)) return;
   GPU_DRAW(ops_->gpu->fillText(s, a, b, c))
   sync(kFillBits | kTextBits);
+  if (web_.fillObject) movePageTo(web_.matrix);  // see fillRect
   float box[4];
   textBox(web_, s, a, b, c, box);
   { const PageFrame& f = frameFor(web_.matrix, kFitAffine | kFitTranslate); if (!f.same()) { a = static_cast<float>(a + f.e); b = static_cast<float>(b + f.f); } }
@@ -1062,8 +1071,9 @@ void Canvas::fillText(const std::string& s, float a, float b, float c) {
 }
 void Canvas::strokeText(const std::string& s, float a, float b, float c) {
   if (!finiteArgs({a, b}) || c == 0 || std::isnan(c)) return;
-  GPU_DRAW(false)
+  GPU_DRAW(ops_->gpu->strokeText(s, a, b, c))
   sync(kStrokeBits | kTextBits);
+  if (web_.strokeObject) movePageTo(web_.matrix);  // see fillRect
   float box[4];
   textBox(web_, s, a, b, c, box);
   const float reach = web_.lineWidth * std::max(1.f, web_.miterLimit) * canvas_detail::matrixMaxScale(floatMatrix(web_.matrix));
@@ -1312,6 +1322,10 @@ void Canvas::endLayer() {
   // Copied: the state is counted references and plain values.
   web_ = frame.state;
   webStack_.pop_back();
+  // beginLayer's save() pushed the GPU's clip stack too: popped here, or the
+  // restore() after the layer pops the wrong frame and a clip set around
+  // the layer outlives it (and the stack grows by one a layer).
+  if (ops_->gpu) ops_->gpu->restore();
   dirty_ = kAllStateBits;
   notePaint(6, box, false, nullptr);
 }

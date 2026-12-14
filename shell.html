@@ -9,10 +9,39 @@
          in its design space, scaled to cover it. */
       html, body { margin: 0; height: 100%; overflow: hidden; background: #0f172a; }
       canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+      #loading { position: fixed; inset: 0; display: grid; place-items: center; color: #94a3b8; font: 14px system-ui, sans-serif; pointer-events: none; }
     </style>
   </head>
   <body>
     <canvas id="canvas"></canvas>
+    <div id="loading">Loading…</div>
+    <script>
+      // Anything that goes wrong is shown, not only logged: in the app's own
+      // frame once it runs (the library draws it there), and over the page
+      // when it cannot draw (before it starts, or after it aborted).
+      (() => {
+        let aborted = false;
+        const show = (m) => {
+          if (!aborted && window.Module && Module.cppCanvasError) { Module.cppCanvasError(m); return; }
+          console.error(m);
+          let b = document.getElementById('early-error');
+          if (!b) {
+            b = document.createElement('div');
+            b.id = 'early-error';
+            b.setAttribute('role', 'alert');
+            b.style.cssText = 'position:fixed;left:8px;top:8px;z-index:2147483647;max-width:calc(100vw - 16px);padding:8px 10px;' +
+              'background:rgba(150,0,0,.94);color:#fff;font:12px/1.45 ui-monospace,Menlo,monospace;border-radius:4px;white-space:pre-wrap';
+            document.body.appendChild(b);
+          }
+          b.textContent += (b.textContent ? '\n' : '') + m;
+        };
+        window.addEventListener('error', (e) => show('[page] ' + (e.message || e.error || 'error') + (e.filename ? ' (' + e.filename.split('/').pop().split('?')[0] + ':' + e.lineno + ')' : '')));
+        window.addEventListener('unhandledrejection', (e) => show('[page] ' + (e.reason && e.reason.message ? e.reason.message : e.reason)));
+        window.Module = window.Module || {};
+        Module.onAbort = (what) => { aborted = true; show('[wasm] aborted: ' + what); };
+        Module.onRuntimeInitialized = () => { const l = document.getElementById('loading'); if (l) l.remove(); };
+      })();
+    </script>
     {{{ SCRIPT }}}
   </body>
 </html>

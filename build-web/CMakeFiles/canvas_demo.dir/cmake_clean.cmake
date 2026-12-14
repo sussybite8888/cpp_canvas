@@ -1,10 +1,6 @@
 file(REMOVE_RECURSE
-  "CMakeFiles/canvas_demo.dir/canvas.cpp.o"
-  "CMakeFiles/canvas_demo.dir/canvas.cpp.o.d"
   "CMakeFiles/canvas_demo.dir/main.cpp.o"
   "CMakeFiles/canvas_demo.dir/main.cpp.o.d"
-  "CMakeFiles/canvas_demo.dir/svg.cpp.o"
-  "CMakeFiles/canvas_demo.dir/svg.cpp.o.d"
   "canvas_demo.html"
   "canvas_demo.pdb"
 )

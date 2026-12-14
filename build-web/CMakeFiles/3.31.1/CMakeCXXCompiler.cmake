@@ -1,7 +1,7 @@
-set(CMAKE_CXX_COMPILER "/opt/homebrew/Cellar/emscripten/5.0.4/libexec/em++")
+set(CMAKE_CXX_COMPILER "/opt/homebrew/Cellar/emscripten/7.0.1/libexec/em++")
 set(CMAKE_CXX_COMPILER_ARG1 "")
 set(CMAKE_CXX_COMPILER_ID "Clang")
-set(CMAKE_CXX_COMPILER_VERSION "23.0.0")
+set(CMAKE_CXX_COMPILER_VERSION "24.0.0")
 set(CMAKE_CXX_COMPILER_VERSION_INTERNAL "")
 set(CMAKE_CXX_COMPILER_WRAPPER "")
 set(CMAKE_CXX_STANDARD_COMPUTED_DEFAULT "98")
@@ -24,10 +24,10 @@ set(CMAKE_CXX_SIMULATE_VERSION "")
 
 
 
-set(CMAKE_AR "/opt/homebrew/Cellar/emscripten/5.0.4/libexec/emar")
-set(CMAKE_CXX_COMPILER_AR "/opt/homebrew/Cellar/emscripten/5.0.4/libexec/emar")
-set(CMAKE_RANLIB "/opt/homebrew/Cellar/emscripten/5.0.4/libexec/emranlib")
-set(CMAKE_CXX_COMPILER_RANLIB "/opt/homebrew/Cellar/emscripten/5.0.4/libexec/emranlib")
+set(CMAKE_AR "/opt/homebrew/Cellar/emscripten/7.0.1/libexec/emar")
+set(CMAKE_CXX_COMPILER_AR "/opt/homebrew/Cellar/emscripten/7.0.1/libexec/emar")
+set(CMAKE_RANLIB "/opt/homebrew/Cellar/emscripten/7.0.1/libexec/emranlib")
+set(CMAKE_CXX_COMPILER_RANLIB "/opt/homebrew/Cellar/emscripten/7.0.1/libexec/emranlib")
 set(CMAKE_LINKER "/usr/bin/ld")
 set(CMAKE_LINKER_LINK "")
 set(CMAKE_LINKER_LLD "")
@@ -87,7 +87,7 @@ endif()
 
 
 
-set(CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES "/opt/homebrew/Cellar/emscripten/5.0.4/libexec/cache/sysroot/include;/opt/homebrew/Cellar/emscripten/5.0.4/libexec/cache/sysroot/include/c++/v1")
+set(CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES "/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include;/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1")
 set(CMAKE_CXX_IMPLICIT_LINK_LIBRARIES "")
 set(CMAKE_CXX_IMPLICIT_LINK_DIRECTORIES "")
 set(CMAKE_CXX_IMPLICIT_LINK_FRAMEWORK_DIRECTORIES "")

@@ -117,6 +117,19 @@ depend:
 .PHONY : depend
 
 #=============================================================================
+# Target rules for targets named cpp_canvas
+
+# Build rule for target.
+cpp_canvas: cmake_check_build_system
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 cpp_canvas
+.PHONY : cpp_canvas
+
+# fast build rule for target.
+cpp_canvas/fast:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/cpp_canvas.dir/build.make CMakeFiles/cpp_canvas.dir/build
+.PHONY : cpp_canvas/fast
+
+#=============================================================================
 # Target rules for targets named canvas_demo
 
 # Build rule for target.
@@ -134,7 +147,7 @@ canvas.o: canvas.cpp.o
 
 # target to build an object file
 canvas.cpp.o:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/canvas_demo.dir/build.make CMakeFiles/canvas_demo.dir/canvas.cpp.o
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/cpp_canvas.dir/build.make CMakeFiles/cpp_canvas.dir/canvas.cpp.o
 .PHONY : canvas.cpp.o
 
 canvas.i: canvas.cpp.i
@@ -142,7 +155,7 @@ canvas.i: canvas.cpp.i
 
 # target to preprocess a source file
 canvas.cpp.i:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/canvas_demo.dir/build.make CMakeFiles/canvas_demo.dir/canvas.cpp.i
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/cpp_canvas.dir/build.make CMakeFiles/cpp_canvas.dir/canvas.cpp.i
 .PHONY : canvas.cpp.i
 
 canvas.s: canvas.cpp.s
@@ -150,8 +163,32 @@ canvas.s: canvas.cpp.s
 
 # target to generate assembly for a file
 canvas.cpp.s:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/canvas_demo.dir/build.make CMakeFiles/canvas_demo.dir/canvas.cpp.s
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/cpp_canvas.dir/build.make CMakeFiles/cpp_canvas.dir/canvas.cpp.s
 .PHONY : canvas.cpp.s
+
+font.o: font.cpp.o
+.PHONY : font.o
+
+# target to build an object file
+font.cpp.o:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/cpp_canvas.dir/build.make CMakeFiles/cpp_canvas.dir/font.cpp.o
+.PHONY : font.cpp.o
+
+font.i: font.cpp.i
+.PHONY : font.i
+
+# target to preprocess a source file
+font.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/cpp_canvas.dir/build.make CMakeFiles/cpp_canvas.dir/font.cpp.i
+.PHONY : font.cpp.i
+
+font.s: font.cpp.s
+.PHONY : font.s
+
+# target to generate assembly for a file
+font.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/cpp_canvas.dir/build.make CMakeFiles/cpp_canvas.dir/font.cpp.s
+.PHONY : font.cpp.s
 
 main.o: main.cpp.o
 .PHONY : main.o
@@ -182,7 +219,7 @@ svg.o: svg.cpp.o
 
 # target to build an object file
 svg.cpp.o:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/canvas_demo.dir/build.make CMakeFiles/canvas_demo.dir/svg.cpp.o
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/cpp_canvas.dir/build.make CMakeFiles/cpp_canvas.dir/svg.cpp.o
 .PHONY : svg.cpp.o
 
 svg.i: svg.cpp.i
@@ -190,7 +227,7 @@ svg.i: svg.cpp.i
 
 # target to preprocess a source file
 svg.cpp.i:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/canvas_demo.dir/build.make CMakeFiles/canvas_demo.dir/svg.cpp.i
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/cpp_canvas.dir/build.make CMakeFiles/cpp_canvas.dir/svg.cpp.i
 .PHONY : svg.cpp.i
 
 svg.s: svg.cpp.s
@@ -198,8 +235,56 @@ svg.s: svg.cpp.s
 
 # target to generate assembly for a file
 svg.cpp.s:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/canvas_demo.dir/build.make CMakeFiles/canvas_demo.dir/svg.cpp.s
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/cpp_canvas.dir/build.make CMakeFiles/cpp_canvas.dir/svg.cpp.s
 .PHONY : svg.cpp.s
+
+touch_gesture.o: touch_gesture.cpp.o
+.PHONY : touch_gesture.o
+
+# target to build an object file
+touch_gesture.cpp.o:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/cpp_canvas.dir/build.make CMakeFiles/cpp_canvas.dir/touch_gesture.cpp.o
+.PHONY : touch_gesture.cpp.o
+
+touch_gesture.i: touch_gesture.cpp.i
+.PHONY : touch_gesture.i
+
+# target to preprocess a source file
+touch_gesture.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/cpp_canvas.dir/build.make CMakeFiles/cpp_canvas.dir/touch_gesture.cpp.i
+.PHONY : touch_gesture.cpp.i
+
+touch_gesture.s: touch_gesture.cpp.s
+.PHONY : touch_gesture.s
+
+# target to generate assembly for a file
+touch_gesture.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/cpp_canvas.dir/build.make CMakeFiles/cpp_canvas.dir/touch_gesture.cpp.s
+.PHONY : touch_gesture.cpp.s
+
+window.o: window.cpp.o
+.PHONY : window.o
+
+# target to build an object file
+window.cpp.o:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/cpp_canvas.dir/build.make CMakeFiles/cpp_canvas.dir/window.cpp.o
+.PHONY : window.cpp.o
+
+window.i: window.cpp.i
+.PHONY : window.i
+
+# target to preprocess a source file
+window.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/cpp_canvas.dir/build.make CMakeFiles/cpp_canvas.dir/window.cpp.i
+.PHONY : window.cpp.i
+
+window.s: window.cpp.s
+.PHONY : window.s
+
+# target to generate assembly for a file
+window.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/cpp_canvas.dir/build.make CMakeFiles/cpp_canvas.dir/window.cpp.s
+.PHONY : window.cpp.s
 
 # Help Target
 help:
@@ -210,15 +295,25 @@ help:
 	@echo "... edit_cache"
 	@echo "... rebuild_cache"
 	@echo "... canvas_demo"
+	@echo "... cpp_canvas"
 	@echo "... canvas.o"
 	@echo "... canvas.i"
 	@echo "... canvas.s"
+	@echo "... font.o"
+	@echo "... font.i"
+	@echo "... font.s"
 	@echo "... main.o"
 	@echo "... main.i"
 	@echo "... main.s"
 	@echo "... svg.o"
 	@echo "... svg.i"
 	@echo "... svg.s"
+	@echo "... touch_gesture.o"
+	@echo "... touch_gesture.i"
+	@echo "... touch_gesture.s"
+	@echo "... window.o"
+	@echo "... window.i"
+	@echo "... window.s"
 .PHONY : help
 
 

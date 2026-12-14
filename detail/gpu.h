@@ -39,7 +39,7 @@ namespace gl {
 using GLenum = unsigned int; using GLuint = unsigned int; using GLint = int; using GLsizei = int;
 using GLboolean = unsigned char; using GLbitfield = unsigned int; using GLfloat = float; using GLchar = char;
 using GLsizeiptr = std::ptrdiff_t;
-constexpr GLenum TEXTURE_2D = 0x0DE1, RGBA = 0x1908, RGBA8 = 0x8058, UNSIGNED_BYTE = 0x1401, FLOAT = 0x1406, SHORT = 0x1402, UNSIGNED_SHORT = 0x1403,
+constexpr GLenum TEXTURE_2D = 0x0DE1, RGBA = 0x1908, RGBA8 = 0x8058, UNSIGNED_BYTE = 0x1401, FLOAT = 0x1406, SHORT = 0x1402, UNSIGNED_SHORT = 0x1403, UNSIGNED_INT = 0x1405, RGBA32UI = 0x8D70, RGBA_INTEGER = 0x8D99,
     RGBA32F = 0x8814, R8 = 0x8229, RED = 0x1903, TEXTURE_MIN_FILTER = 0x2801, TEXTURE_MAG_FILTER = 0x2800,
     NEAREST = 0x2600, LINEAR = 0x2601, TEXTURE_WRAP_S = 0x2802, TEXTURE_WRAP_T = 0x2803, CLAMP_TO_EDGE = 0x812F,
     FRAMEBUFFER = 0x8D40, COLOR_ATTACHMENT0 = 0x8CE0, FRAMEBUFFER_COMPLETE = 0x8CD5, ARRAY_BUFFER = 0x8892,
@@ -82,7 +82,9 @@ constexpr GLenum TEXTURE_2D = 0x0DE1, RGBA = 0x1908, RGBA8 = 0x8058, UNSIGNED_BY
     X(void, DeleteProgram, (GLuint)) X(void, DeleteShader, (GLuint)) X(void, GetIntegerv, (GLenum, GLint*)) \
     X(GLenum, GetError, ()) X(void, GenRenderbuffers, (GLsizei, GLuint*)) X(void, BindRenderbuffer, (GLenum, GLuint)) \
     X(void, RenderbufferStorage, (GLenum, GLenum, GLsizei, GLsizei)) X(void, FramebufferRenderbuffer, (GLenum, GLenum, GLenum, GLuint)) \
-    X(void, DeleteRenderbuffers, (GLsizei, const GLuint*)) X(void, DepthFunc, (GLenum)) X(void, DepthMask, (GLboolean))
+    X(void, DeleteRenderbuffers, (GLsizei, const GLuint*)) X(void, DepthFunc, (GLenum)) X(void, DepthMask, (GLboolean)) \
+    X(void, GenSamplers, (GLsizei, GLuint*)) X(void, DeleteSamplers, (GLsizei, const GLuint*)) X(void, BindSampler, (GLuint, GLuint)) \
+    X(void, SamplerParameteri, (GLuint, GLenum, GLint))
 #define CPP_CANVAS_GL_FUNCTIONS(X) CPP_CANVAS_GL_FUNCTIONS_ES(X) X(void, ClearDepth, (double))
 
 struct Api {
@@ -213,9 +215,13 @@ struct GpuInst {
     std::uint8_t kind, flags, hasMask, pad;
 };
 static_assert(sizeof(GpuInst) == 96, "instance layout");
+// (The vertex shader reads these bytes as six texels: see kVertex.)
+static_assert(offsetof(GpuInst, e) == 16 && offsetof(GpuInst, quad) == 24 && offsetof(GpuInst, p) == 40 && offsetof(GpuInst, maskX) == 56 &&
+              offsetof(GpuInst, z) == 68 && offsetof(GpuInst, clip) == 72 && offsetof(GpuInst, img) == 80 && offsetof(GpuInst, colour) == 88 &&
+              offsetof(GpuInst, kind) == 92, "instance texel layout");
 enum GpuKind { kGpuDevRect = 0, kGpuPoly = 1, kGpuImage = 2, kGpuStroke = 3, kGpuMultiply = 4, kGpuGlyph = 5, kGpuCircle = 6, kGpuPath = 7 };
 enum GpuBlend { kBlendOver = 0, kBlendClear = 1, kBlendMultiply = 2 };
-enum GpuFlags { kGpuNearest = 1, kGpuAxisAligned = 2, kGpuFillAndStroke = 4, kGpuGradient = 8, kGpuCoverage = 16, kGpuPathKept = 32, kGpuRing = 32, kGpuPathFill = 64, kGpuPathStroke = 128 };
+enum GpuFlags { kGpuNearest = 1, kGpuAxisAligned = 2, kGpuFillAndStroke = 4, kGpuGradient = 8, kGpuCoverage = 16, kGpuPathKept = 32, kGpuRing = 32, kGpuPremultiplied = 32, kGpuPathFill = 64, kGpuPathStroke = 128 };
 
 // A shelf-packed atlas, R8 or RGBA8.
 struct GpuAtlas {
@@ -240,8 +246,19 @@ struct GpuSurface {
     gl::GLuint programGradients = 0;
     // Rects and circles alone: a small shader, for the big ones (glows,
     // backdrops), which the full one's register use would slow.
-    gl::GLuint programLean = 0, programShapes = 0;
-    gl::GLint uViewLean = -1, uViewShapes = -1;
+    gl::GLuint programLean = 0, programShapes = 0, programImages = 0;
+    gl::GLint uViewLean = -1, uViewShapes = -1, uViewImages = -1;
+    // The instances, in a texture the vertex shader reads (six RGBA32UI
+    // texels each, 256 to a row): a draw sets where its run starts (uBase),
+    // where vertex attributes would need ten calls -- costly in browsers.
+    static constexpr int kInstPerRow = 256;
+    gl::GLuint instTex = 0;
+    // Images read through unit 2 with this: filtered by the hardware (a
+    // premultiplied texture, whole); texelFetch elsewhere ignores it.
+    gl::GLuint linearSampler = 0;
+    int instRows = 0;
+    gl::GLint uBase[5] = {-1, -1, -1, -1, -1};  // full, gradients, lean, shapes, images
+    std::vector<GpuInst> instUpload;
     gl::GLint uViewGradients = -1;
     gl::GLuint fbo = 0, colour = 0, program = 0, present = 0, vao = 0, vbo = 0, edgeTex = 0, emptyVao = 0;
     gl::GLint uView = -1, presentAlpha = -1;
@@ -319,7 +336,18 @@ struct GpuSurface {
         programLean = link(kVertex, kLeanFragment);
         const std::string shapes = std::string("#define SHAPES 1\n") + kFragment;
         programShapes = link(kVertex, shapes.c_str());
-        if (!program || !present || !programGradients || !programLean || !programShapes) return false;
+        const std::string images = std::string("#define IMAGES 1\n") + kFragment;
+        programImages = link(kVertex, images.c_str());
+        if (!program || !present || !programGradients || !programLean || !programShapes || !programImages) return false;
+        uViewImages = g.GetUniformLocation(programImages, "uView");
+        {
+            const gl::GLuint progs[5] = {program, programGradients, programLean, programShapes, programImages};
+            for (int k = 0; k < 5; ++k) {
+                g.UseProgram(progs[k]);
+                uBase[k] = g.GetUniformLocation(progs[k], "uBase");
+                g.Uniform1i(g.GetUniformLocation(progs[k], "uInst"), 7);
+            }
+        }
         uViewShapes = g.GetUniformLocation(programShapes, "uView");
         uViewLean = g.GetUniformLocation(programLean, "uView");
         g.UseProgram(programLean);
@@ -327,7 +355,7 @@ struct GpuSurface {
         uView = g.GetUniformLocation(program, "uView");
         uViewGradients = g.GetUniformLocation(programGradients, "uView");
         presentAlpha = g.GetUniformLocation(present, "uKeepAlpha");
-        for (const gl::GLuint prog : {program, programGradients, programShapes}) {
+        for (const gl::GLuint prog : {program, programGradients, programShapes, programImages}) {
             g.UseProgram(prog);
             g.Uniform1i(g.GetUniformLocation(prog, "uEdges"), 0);
             g.Uniform1i(g.GetUniformLocation(prog, "uMask"), 1);
@@ -372,7 +400,12 @@ struct GpuSurface {
         g.BindVertexArray(vao);
         g.GenBuffers(1, &vbo);
         g.BindBuffer(gl::ARRAY_BUFFER, vbo);
-        for (gl::GLuint i = 0; i < 10; ++i) { g.EnableVertexAttribArray(i); g.VertexAttribDivisor(i, 1); }
+        g.GenTextures(1, &instTex);
+        g.GenSamplers(1, &linearSampler);
+        g.SamplerParameteri(linearSampler, gl::TEXTURE_MIN_FILTER, static_cast<gl::GLint>(gl::LINEAR));
+        g.SamplerParameteri(linearSampler, gl::TEXTURE_MAG_FILTER, static_cast<gl::GLint>(gl::LINEAR));
+        g.SamplerParameteri(linearSampler, gl::TEXTURE_WRAP_S, static_cast<gl::GLint>(gl::CLAMP_TO_EDGE));
+        g.SamplerParameteri(linearSampler, gl::TEXTURE_WRAP_T, static_cast<gl::GLint>(gl::CLAMP_TO_EDGE));
         g.GenTextures(1, &edgeTex);
         g.GenTextures(1, &keptTex);
         upload(px, IBox{0, 0, w, h});
@@ -384,17 +417,19 @@ struct GpuSurface {
         for (auto& [k, c] : canvases) g.DeleteTextures(1, &c.tex);
         for (auto& [k, c] : copies) g.DeleteTextures(1, &c.tex);
         for (gl::GLuint t : oneOff) g.DeleteTextures(1, &t);
-        gl::GLuint t[10] = {colour, masks.tex, transient.tex, edgeTex, glyphAtlas.tex, gamma, ramps, rampParams, keptTex, multiplyTex};
-        g.DeleteTextures(multiplyTex ? 10 : 9, t);
+        gl::GLuint t[11] = {colour, masks.tex, transient.tex, edgeTex, glyphAtlas.tex, gamma, ramps, rampParams, keptTex, instTex, multiplyTex};
+        g.DeleteTextures(multiplyTex ? 11 : 10, t);
         if (fbo) g.DeleteFramebuffers(1, &fbo);
         if (depth) g.DeleteRenderbuffers(1, &depth);
         if (vbo) g.DeleteBuffers(1, &vbo);
+        if (linearSampler) g.DeleteSamplers(1, &linearSampler);
         if (vao) g.DeleteVertexArrays(1, &vao);
         if (emptyVao) g.DeleteVertexArrays(1, &emptyVao);
         if (program) g.DeleteProgram(program);
         if (programGradients) g.DeleteProgram(programGradients);
         if (programLean) g.DeleteProgram(programLean);
         if (programShapes) g.DeleteProgram(programShapes);
+        if (programImages) g.DeleteProgram(programImages);
         if (present) g.DeleteProgram(present);
     }
 
@@ -423,7 +458,7 @@ struct GpuSurface {
         g.CompileShader(s);
         gl::GLint okay = 0;
         g.GetShaderiv(s, gl::COMPILE_STATUS, &okay);
-        if (!okay) { char log[2048]; g.GetShaderInfoLog(s, sizeof log, nullptr, log); std::fprintf(stderr, "[canvas gpu] shader: %s\n", log); return 0; }
+        if (!okay) { char log[2048]; g.GetShaderInfoLog(s, sizeof log, nullptr, log); canvasReportError(std::string("[canvas gpu] shader did not compile (drawing without the GPU): ") + log); return 0; }
         return s;
     }
     gl::GLuint link(const char* vs, const char* fs) {
@@ -435,7 +470,7 @@ struct GpuSurface {
         g.DeleteShader(v); g.DeleteShader(f);
         gl::GLint okay = 0;
         g.GetProgramiv(p, gl::LINK_STATUS, &okay);
-        if (!okay) { char log[2048]; g.GetProgramInfoLog(p, sizeof log, nullptr, log); std::fprintf(stderr, "[canvas gpu] link: %s\n", log); return 0; }
+        if (!okay) { char log[2048]; g.GetProgramInfoLog(p, sizeof log, nullptr, log); canvasReportError(std::string("[canvas gpu] shaders did not link (drawing without the GPU): ") + log); return 0; }
         return p;
     }
 
@@ -1807,7 +1842,9 @@ struct GpuSurface {
     std::size_t lastCircleFill = 0;
     // An image: source rect (sx sy sw sh) of a texture region placed at
     // (ix iy, iw x ih), onto local rect (dx dy dw dh) under `m`.
-    bool image(gl::GLuint tex, float ix, float iy, int iw, int ih, const float* f, const Matrix& m, bool nearest, float alpha, const GpuStyle& s, Color tint = Color{255, 255, 255, 255}) {
+    // `premultiplied`: the texture is the whole image, its colour premultiplied
+    // (the hardware filters it).
+    bool image(gl::GLuint tex, float ix, float iy, int iw, int ih, const float* f, const Matrix& m, bool nearest, float alpha, const GpuStyle& s, Color tint = Color{255, 255, 255, 255}, bool premultiplied = false) {
         GpuInst probe{};
         IBox limit;
         if (!setClip(probe, s, limit)) return false;
@@ -1817,7 +1854,7 @@ struct GpuSurface {
         stamp(i);
         i.m[0] = m[0]; i.m[1] = m[1]; i.m[2] = m[2]; i.m[3] = m[3]; i.e = m[4]; i.f = m[5];
         i.kind = kGpuImage;
-        i.flags = static_cast<float>((nearest ? kGpuNearest : 0) | (isAxisAligned(m) ? kGpuAxisAligned : 0));
+        i.flags = static_cast<float>((nearest ? kGpuNearest : 0) | (isAxisAligned(m) ? kGpuAxisAligned : 0) | (premultiplied ? kGpuPremultiplied : 0));
         i.quad[0] = std::min(f[4], f[4] + f[6]); i.quad[1] = std::min(f[5], f[5] + f[7]);
         i.quad[2] = std::max(f[4], f[4] + f[6]); i.quad[3] = std::max(f[5], f[5] + f[7]);
         // Source rect, flipped where the destination size is negative.
@@ -1868,7 +1905,7 @@ struct GpuSurface {
         if (viewW != w || viewH != h) {
             // Program state: set again only when the size changes.
             viewW = w; viewH = h;
-            for (const auto& [prog, loc] : {std::pair{programGradients, uViewGradients}, std::pair{programLean, uViewLean}, std::pair{programShapes, uViewShapes}, std::pair{program, uView}}) {
+            for (const auto& [prog, loc] : {std::pair{programGradients, uViewGradients}, std::pair{programLean, uViewLean}, std::pair{programShapes, uViewShapes}, std::pair{programImages, uViewImages}, std::pair{program, uView}}) {
                 g.UseProgram(prog);
                 g.Uniform2f(loc, static_cast<float>(w), static_cast<float>(h));
             }
@@ -1928,53 +1965,54 @@ struct GpuSurface {
                 keptSent = have;
             }
         }
-        // Instances.
+        // Instances: opaque first, nearest first, then everything else in
+        // order, as they are (the shader reads the struct's bytes), into the
+        // instance texture in whole rows.
         g.BindVertexArray(vao);
-        g.BindBuffer(gl::ARRAY_BUFFER, vbo);
-        // Opaque first, nearest first, then everything else in order.
         std::reverse(opaque.begin(), opaque.end());
-        const std::size_t opaqueBytes = opaque.size() * sizeof(GpuInst);
-        g.BufferData(gl::ARRAY_BUFFER, static_cast<gl::GLsizeiptr>(opaqueBytes + inst.size() * sizeof(GpuInst)), nullptr, gl::STREAM_DRAW);
-        if (!opaque.empty()) g.BufferSubData(gl::ARRAY_BUFFER, 0, static_cast<gl::GLsizeiptr>(opaqueBytes), opaque.data());
-        if (!inst.empty()) g.BufferSubData(gl::ARRAY_BUFFER, static_cast<gl::GLsizeiptr>(opaqueBytes), static_cast<gl::GLsizeiptr>(inst.size() * sizeof(GpuInst)), inst.data());
-        const auto attributes = [&](std::size_t base) {
-            const auto at = [&](gl::GLuint a, int n, gl::GLenum type, bool norm, std::size_t off) {
-                g.VertexAttribPointer(a, n, type, norm ? 1 : 0, sizeof(GpuInst), reinterpret_cast<const void*>(base + off));
-            };
-            at(0, 4, gl::FLOAT, false, offsetof(GpuInst, m));
-            at(1, 2, gl::FLOAT, false, offsetof(GpuInst, e));
-            at(2, 4, gl::FLOAT, false, offsetof(GpuInst, quad));
-            at(3, 4, gl::FLOAT, false, offsetof(GpuInst, p));
-            at(4, 3, gl::FLOAT, false, offsetof(GpuInst, maskX));
-            at(5, 1, gl::FLOAT, false, offsetof(GpuInst, z));
-            at(6, 4, gl::UNSIGNED_SHORT, false, offsetof(GpuInst, clip));
-            at(7, 4, gl::SHORT, false, offsetof(GpuInst, img));
-            at(8, 4, gl::UNSIGNED_BYTE, true, offsetof(GpuInst, colour));
-            at(9, 4, gl::UNSIGNED_BYTE, false, offsetof(GpuInst, kind));
-        };
+        const int opaqueCount = static_cast<int>(opaque.size());
+        {
+            const std::size_t total = opaque.size() + inst.size();
+            const int rows = static_cast<int>((total + kInstPerRow - 1) / kInstPerRow);
+            instUpload.resize(static_cast<std::size_t>(rows) * kInstPerRow);
+            std::copy(opaque.begin(), opaque.end(), instUpload.begin());
+            std::copy(inst.begin(), inst.end(), instUpload.begin() + static_cast<std::ptrdiff_t>(opaque.size()));
+            g.ActiveTexture(gl::TEXTURE0 + 7);
+            g.BindTexture(gl::TEXTURE_2D, instTex);
+            if (rows > instRows) {
+                instRows = std::max(rows, std::max(instRows * 2, 4));
+                g.TexImage2D(gl::TEXTURE_2D, 0, static_cast<gl::GLint>(gl::RGBA32UI), kInstPerRow * 6, instRows, 0, gl::RGBA_INTEGER, gl::UNSIGNED_INT, nullptr);
+                g.TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, static_cast<gl::GLint>(gl::NEAREST));
+                g.TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, static_cast<gl::GLint>(gl::NEAREST));
+            }
+            g.PixelStorei(gl::UNPACK_ALIGNMENT, 4);
+            g.TexSubImage2D(gl::TEXTURE_2D, 0, 0, 0, kInstPerRow * 6, rows, gl::RGBA_INTEGER, gl::UNSIGNED_INT, instUpload.data());
+        }
         if (!opaque.empty()) {
             g.Disable(gl::BLEND);
-            attributes(0);
+            g.Uniform1i(uBase[0], 0);
             g.ActiveTexture(gl::TEXTURE0 + 2);
             g.BindTexture(gl::TEXTURE_2D, transient.tex);
             g.DrawArraysInstanced(gl::TRIANGLE_STRIP, 0, 4, static_cast<gl::GLsizei>(opaque.size()));
         }
         g.DepthMask(0);
         g.Enable(gl::BLEND);
-        int using_ = -1;  // 0 full, 1 gradients, 2 lean, 3 shapes
+        int using_ = -1;  // 0 full, 1 gradients, 2 lean, 3 shapes, 4 images
         // Which program an instance in a plain batch takes.
         const auto programOf = [&](const GpuInst& i) {
             const int k = static_cast<int>(i.kind);
-            if ((k != kGpuCircle && k != kGpuDevRect && k != kGpuPath) || (static_cast<int>(i.flags) & kGpuGradient)) return 0;
+            if (static_cast<int>(i.flags) & kGpuGradient) return 0;
+            if (k == kGpuImage || k == kGpuGlyph) return 4;  // images and text: a program of their own
+            if (k != kGpuCircle && k != kGpuDevRect && k != kGpuPath) return 0;
             if (k == kGpuPath || i.hasMask > 1.5f) return 3;
             const float c0 = i.clip[0], c1 = i.clip[1], c2 = i.clip[2], c3 = i.clip[3];
             return (std::min(i.quad[2], c2) - std::max(i.quad[0], c0)) * (std::min(i.quad[3], c3) - std::max(i.quad[1], c1)) > 65536.f ? 2 : 3;
         };
-        bool attributesSet = false;
         progOf.resize(inst.size());
         for (std::size_t k = 0; k < inst.size(); ++k) progOf[k] = static_cast<std::uint8_t>(programOf(inst[k]));
         gl::GLuint boundImage = 0;
         int boundBlend = -1;
+        g.BindSampler(2, linearSampler);
         g.ActiveTexture(gl::TEXTURE0 + 2);
         for (const Batch& b : batches) {
             if (!b.count) continue;
@@ -1988,7 +2026,6 @@ struct GpuSurface {
             }
             // Runs: big rects and circles through the lean program.
             const bool plainBatch = !b.gradients && b.blend == kBlendOver;
-            if (drawBaseInstance && !attributesSet) { attributes(opaqueBytes); attributesSet = true; }
             for (int at = b.start, end = b.start + b.count; at < end;) {
                 int want = b.gradients ? 1 : 0, stop = end;
                 if (plainBatch) {
@@ -1996,15 +2033,13 @@ struct GpuSurface {
                     stop = at + 1;
                     while (stop < end && progOf[static_cast<std::size_t>(stop)] == want) ++stop;
                 }
-                if (want != using_) { g.UseProgram(want == 3 ? programShapes : want == 2 ? programLean : want == 1 ? programGradients : program); using_ = want; }
-                if (drawBaseInstance) drawBaseInstance(gl::TRIANGLE_STRIP, 0, 4, stop - at, static_cast<gl::GLuint>(at));
-                else {
-                    attributes(opaqueBytes + static_cast<std::size_t>(at) * sizeof(GpuInst));
-                    g.DrawArraysInstanced(gl::TRIANGLE_STRIP, 0, 4, stop - at);
-                }
+                if (want != using_) { g.UseProgram(want == 4 ? programImages : want == 3 ? programShapes : want == 2 ? programLean : want == 1 ? programGradients : program); using_ = want; }
+                g.Uniform1i(uBase[want], opaqueCount + at);
+                g.DrawArraysInstanced(gl::TRIANGLE_STRIP, 0, 4, stop - at);
                 at = stop;
             }
         }
+        g.BindSampler(2, 0);
         g.BindVertexArray(0);
         g.DepthMask(1);
         g.Disable(gl::DEPTH_TEST);
@@ -2060,13 +2095,26 @@ struct GpuSurface {
         }
     }
 
-    static constexpr const char* kVertex = R"(layout(location=0) in vec4 aM; layout(location=1) in vec2 aEF; layout(location=2) in vec4 aQuad;
-layout(location=3) in vec4 aP; layout(location=4) in vec3 aMask; layout(location=5) in float aZ;
-layout(location=6) in vec4 aClip; layout(location=7) in vec4 aImg; layout(location=8) in vec4 aColour; layout(location=9) in vec4 aKind;
+    static constexpr const char* kVertex = R"(uniform highp usampler2D uInst; uniform int uBase;
 uniform vec2 uView;
 flat out vec4 fP; flat out vec4 fClip; flat out vec4 fMask; flat out vec4 fImg; flat out vec4 fColour;
 flat out vec4 fInv; flat out vec2 fInvT; flat out vec4 fQuad; flat out vec4 fDev; flat out vec2 fKind;
 void main() {
+  // The instance: GpuInst's 96 bytes, six texels.
+  int id = uBase + gl_InstanceID;
+  ivec2 t = ivec2((id & 255) * 6, id >> 8);
+  uvec4 t0 = texelFetch(uInst, t, 0), t1 = texelFetch(uInst, t + ivec2(1, 0), 0), t2 = texelFetch(uInst, t + ivec2(2, 0), 0);
+  uvec4 t3 = texelFetch(uInst, t + ivec2(3, 0), 0), t4 = texelFetch(uInst, t + ivec2(4, 0), 0), t5 = texelFetch(uInst, t + ivec2(5, 0), 0);
+  vec4 aM = uintBitsToFloat(t0);
+  vec2 aEF = uintBitsToFloat(t1.xy);
+  vec4 aQuad = vec4(uintBitsToFloat(t1.zw), uintBitsToFloat(t2.xy));
+  vec4 aP = vec4(uintBitsToFloat(t2.zw), uintBitsToFloat(t3.xy));
+  vec3 aMask = vec3(uintBitsToFloat(t3.zw), uintBitsToFloat(t4.x));
+  float aZ = uintBitsToFloat(t4.y);
+  vec4 aClip = vec4(float(t4.z & 65535u), float(t4.z >> 16), float(t4.w & 65535u), float(t4.w >> 16));
+  vec4 aImg = vec4(float(int(t5.x << 16) >> 16), float(int(t5.x) >> 16), float(int(t5.y << 16) >> 16), float(int(t5.y) >> 16));
+  vec4 aColour = vec4(float(t5.z & 255u), float((t5.z >> 8) & 255u), float((t5.z >> 16) & 255u), float(t5.z >> 24)) / 255.0;
+  vec4 aKind = vec4(float(t5.w & 255u), float((t5.w >> 8) & 255u), float((t5.w >> 16) & 255u), 0.0);
   vec2 corner = vec2((gl_VertexID & 1) == 0 ? 0.0 : 1.0, (gl_VertexID & 2) == 0 ? 0.0 : 1.0);
   int kind = int(aKind.x + 0.5);
   vec2 dev;
@@ -2320,7 +2368,53 @@ float clipCoverage(vec2 pix) {
   } else if (fMask.z > 0.5) cov = texelFetch(uMask, ivec2(pix + fMask.xy), 0).r;
   return cov;
 }
-#ifdef SHAPES
+#if defined(IMAGES)
+// Images and text only: without the other kinds' loops and arrays, which
+// cost every pixel registers on GPUs that size a shader for its worst path.
+void main() {
+  vec2 pix = floor(gl_FragCoord.xy);
+  if (pix.x < fClip.x || pix.y < fClip.y || pix.x >= fClip.z || pix.y >= fClip.w) discard;
+  int kind = int(fKind.x + 0.5);
+  int flags = int(fKind.y + 0.5);
+  float cov;
+  vec4 paint;
+  if (kind == 5) {
+    float m = texelFetch(uImage, ivec2(pix + fImg.xy), 0).r;
+    cov = texelFetch(uGamma, ivec2(int(m * 255.0 + 0.5), int(fP.x + 0.5)), 0).r;
+    paint = vec4(fColour.rgb * fColour.a, fColour.a);
+  } else {
+    vec2 centre = pix + 0.5;
+    vec2 local = mat2(fInv.xy, fInv.zw) * centre + fInvT;
+    vec2 size = fQuad.zw - fQuad.xy;
+    vec2 uv = fP.xy + (local - fQuad.xy) / size * fP.zw;
+    if ((flags & 2) != 0) {
+      cov = span(fDev.x, fDev.z, pix.x, pix.x + 1.0) * span(fDev.y, fDev.w, pix.y, pix.y + 1.0);
+    } else {
+      vec2 q = abs(local - (fQuad.xy + fQuad.zw) * 0.5) - size * 0.5;
+      float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+      float scale = sqrt(abs(fInv.x * fInv.w - fInv.y * fInv.z));
+      cov = clamp(0.5 - d / max(scale, 1e-12), 0.0, 1.0);
+    }
+    if ((flags & 32) != 0) {
+      // Premultiplied and whole: as it is, the hardware filtering it.
+      if ((flags & 1) != 0) paint = texelFetch(uImage, clamp(ivec2(floor(uv)), ivec2(0), ivec2(fImg.zw) - 1), 0);
+      else paint = texture(uImage, uv / fImg.zw);
+    } else if ((flags & 1) != 0) {
+      paint = texel(ivec2(floor(uv)));
+    } else {
+      vec2 s = uv - 0.5;
+      vec2 f = fract(s);
+      ivec2 i0 = ivec2(floor(s));
+      vec4 t00 = texel(i0), t10 = texel(i0 + ivec2(1, 0)), t01 = texel(i0 + ivec2(0, 1)), t11 = texel(i0 + ivec2(1, 1));
+      paint = mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
+    }
+    if ((flags & 16) != 0) paint = vec4(fColour.rgb * fColour.a, fColour.a) * paint.a;
+    else paint.rgb *= fColour.rgb;
+  }
+  if (fMask.z > 0.5) cov *= clipCoverage(pix);
+  o = paint * (cov * fMask.w);
+}
+#elif defined(SHAPES)
 // Rects, circles and cp6 paths only (most of a scene), without the rest's
 // registers.
 void main() {
@@ -2544,7 +2638,11 @@ void main() {
       float scale = sqrt(abs(fInv.x * fInv.w - fInv.y * fInv.z));
       cov = clamp(0.5 - d / max(scale, 1e-12), 0.0, 1.0);
     }
-    if ((flags & 1) != 0) {
+    if ((flags & 32) != 0) {
+      // Premultiplied and whole: as it is, the hardware filtering it.
+      if ((flags & 1) != 0) paint = texelFetch(uImage, clamp(ivec2(floor(uv)), ivec2(0), ivec2(fImg.zw) - 1), 0);
+      else paint = texture(uImage, uv / fImg.zw);
+    } else if ((flags & 1) != 0) {
       paint = texel(ivec2(floor(uv)));
     } else {
       vec2 s = uv - 0.5;

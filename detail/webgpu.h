@@ -21,12 +21,19 @@
 EM_JS_DEPS(cpp_canvas_webgpu, "$GL");
 namespace gl = canvas_detail::gl;
 
-// Whether element canvases are drawn with WebGL2: yes unless the page set
-// Module.cppCanvasGpu = false or has ?canvas-gpu=0 in its URL.
+// Whether element canvases are drawn with WebGL2: Module.cppCanvasGpu when
+// the page (or Window::setAccelerated) set it, else yes unless the URL has
+// ?canvas-gpu=0.
 EM_JS(int, c2d_gpu_wanted, (), {
   if (Module.cppCanvasGpu === false) return 0;
-  if (typeof location !== 'undefined' && /[?&]canvas-gpu=0/.test(location.search)) return 0;
+  if (Module.cppCanvasGpu !== true && typeof location !== 'undefined' && /[?&]canvas-gpu=0/.test(location.search)) return 0;
   return typeof WebGL2RenderingContext !== 'undefined' ? 1 : 0;
+});
+// Whether WebGL context `handle` belongs to the element now named `element`:
+// not when the element was swapped for a fresh copy since.
+EM_JS(int, c2d_gpu_context_is_for, (int handle, const char* element), {
+  const c = GL.contexts[handle];
+  return c && c.GLctx && c.GLctx.canvas === document.getElementById(UTF8ToString(element)) ? 1 : 0;
 });
 EM_JS(int, c2d_gpu_is_webgl2, (), { return typeof WebGL2RenderingContext !== 'undefined' && GLctx instanceof WebGL2RenderingContext ? 1 : 0; });
 // The element, sized: it is the WebGL canvas.
@@ -40,6 +47,17 @@ EM_JS(void, c2d_gpu_element, (const char* element, int width, int height), {
   const id = UTF8ToString(element);
   const e = document.getElementById(id) || Object.assign(document.createElement('canvas'), {id});
   if (!e.parentNode) document.body.appendChild(e);
+  // A lost WebGL context is never given back to this element: the canvas
+  // would stay blank. Module.cppGpuLost asks Window to rebuild the canvas on
+  // a fresh element (its next refreshGeometry), where the error can be seen.
+  if (!e.cppGpuLossHooked) {
+    e.cppGpuLossHooked = true;
+    e.addEventListener('webglcontextlost', () => {
+      Module.cppGpuLost = true;
+      const m = '[canvas] the GPU lost canvas #' + e.id + "'s WebGL context; the canvas was rebuilt on a fresh element";
+      if (Module.cppCanvasError) Module.cppCanvasError(m); else console.error(m);
+    });
+  }
   if (e.width !== width) e.width = width;
   if (e.height !== height) e.height = height;
 });
@@ -71,9 +89,12 @@ EM_JS(int, c2d_gpu_surface_texture, (int kind, int key, int tex, int* size), {
   else source = Module.cppCanvasImages && Module.cppCanvasImages.get(key);
   if (!source || !gl || !source.width || !source.height) return 0;
   gl.bindTexture(gl.TEXTURE_2D, GL.textures[tex]);
+  // Premultiplied (as a canvas keeps its pixels anyway), for the hardware to filter.
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   // The same size as the texture holds: its storage kept, the pixels replaced.
   if (HEAP32[size >> 2] === source.width && HEAP32[(size >> 2) + 1] === source.height) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
   else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   HEAP32[size >> 2] = source.width; HEAP32[(size >> 2) + 1] = source.height;
   return 1;
 });
@@ -81,16 +102,21 @@ EM_JS(int, c2d_gpu_surface_texture, (int kind, int key, int tex, int* size), {
 // text atlas (GL texture `tex`), once per font, text, layout and scale.
 // out: atlas x, y, w, h, and the run's origin within that box. 1 placed,
 // 0 nothing to draw, -1 the atlas is full (reset it and ask again).
+// `stroke` > 0: the run stroked at that line width (in its own units), with
+// `join` and `miter`, as strokeText draws it.
 EM_JS(int, c2d_gpu_text, (int tex, int atlasSize, const char* font, const char* text, const char* align, const char* baseline, const char* direction,
-                          const char* letter, const char* word, const char* kerning, float maxWidth, float scale, float* out), {
+                          const char* letter, const char* word, const char* kerning, float maxWidth, float scale, float stroke, const char* joinName, float miter, float* out), {
   const A = Module.cppGpuText || (Module.cppGpuText = {map: new Map(), x: 0, y: 0, rowH: 0,
     scratch: (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(64, 64) : document.createElement('canvas'))});
   const f = UTF8ToString(font), t = UTF8ToString(text), al = UTF8ToString(align), bl = UTF8ToString(baseline), dir = UTF8ToString(direction);
   const ls = UTF8ToString(letter), ws = UTF8ToString(word), kn = UTF8ToString(kerning);
-  const key = f + '\u0001' + t + '\u0001' + al + '\u0001' + bl + '\u0001' + dir + '\u0001' + ls + '\u0001' + ws + '\u0001' + kn + '\u0001' + maxWidth + '\u0001' + scale;
+  const join = stroke > 0 ? UTF8ToString(joinName) : '';
+  const key = f + '\u0001' + t + '\u0001' + al + '\u0001' + bl + '\u0001' + dir + '\u0001' + ls + '\u0001' + ws + '\u0001' + kn + '\u0001' + maxWidth + '\u0001' + scale +
+              (stroke > 0 ? '\u0001s' + stroke + '\u0001' + join + '\u0001' + miter : '');
   let e = A.map.get(key);
   if (!e) {
-    const c = A.scratch, x = c.getContext('2d');
+    // (Kept for reading: a read from a GPU canvas would wait for the GPU.)
+    const c = A.scratch, x = c.getContext('2d', {willReadFrequently: true});
     const setup = () => {
       x.font = f; x.textAlign = al; x.textBaseline = bl; x.direction = dir;
       if ('letterSpacing' in x) x.letterSpacing = ls;
@@ -100,8 +126,10 @@ EM_JS(int, c2d_gpu_text, (int tex, int atlasSize, const char* font, const char* 
     setup();
     const m = x.measureText(t);
     const shrink = maxWidth >= 0 && m.width > maxWidth && m.width > 0 ? maxWidth / m.width : 1;
-    const l = Math.floor(-m.actualBoundingBoxLeft * shrink * scale) - 2, r = Math.ceil(m.actualBoundingBoxRight * shrink * scale) + 2;
-    const tp = Math.floor(-m.actualBoundingBoxAscent * scale) - 2, bt = Math.ceil(m.actualBoundingBoxDescent * scale) + 2;
+    // A stroke reaches half its width past the outline, more at miter joins.
+    const pad = stroke > 0 ? Math.ceil(stroke * 0.5 * (join === 'miter' ? Math.max(1, miter) : 1) * scale) : 0;
+    const l = Math.floor(-m.actualBoundingBoxLeft * shrink * scale) - 2 - pad, r = Math.ceil(m.actualBoundingBoxRight * shrink * scale) + 2 + pad;
+    const tp = Math.floor(-m.actualBoundingBoxAscent * scale) - 2 - pad, bt = Math.ceil(m.actualBoundingBoxDescent * scale) + 2 + pad;
     const w = r - l, h = bt - tp;
     if (!(w > 0 && h > 0) || !t.length) { e = {empty: true}; A.map.set(key, e); return 0; }
     if (w > atlasSize || h > atlasSize) return 0;
@@ -111,9 +139,12 @@ EM_JS(int, c2d_gpu_text, (int tex, int atlasSize, const char* font, const char* 
     x.setTransform(1, 0, 0, 1, 0, 0);
     x.clearRect(0, 0, c.width, c.height);
     setup();
-    x.fillStyle = '#fff';
+    x.fillStyle = '#fff'; x.strokeStyle = '#fff';
     x.setTransform(scale, 0, 0, scale, -l, -tp);
-    if (maxWidth >= 0) x.fillText(t, 0, 0, maxWidth); else x.fillText(t, 0, 0);
+    if (stroke > 0) {
+      x.lineWidth = stroke; x.lineJoin = join; x.miterLimit = miter;
+      if (maxWidth >= 0) x.strokeText(t, 0, 0, maxWidth); else x.strokeText(t, 0, 0);
+    } else if (maxWidth >= 0) x.fillText(t, 0, 0, maxWidth); else x.fillText(t, 0, 0);
     const gl = GLctx;
     gl.bindTexture(gl.TEXTURE_2D, GL.textures[tex]);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, A.x, A.y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, x.getImageData(0, 0, w, h));
@@ -126,6 +157,7 @@ EM_JS(int, c2d_gpu_text, (int tex, int atlasSize, const char* font, const char* 
   HEAPF32[o] = e.x; HEAPF32[o + 1] = e.y; HEAPF32[o + 2] = e.w; HEAPF32[o + 3] = e.h; HEAPF32[o + 4] = e.ox; HEAPF32[o + 5] = e.oy;
   return 1;
 });
+EM_JS(void, c2d_gpu_premultiply, (int on), { GLctx.pixelStorei(GLctx.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !!on); });
 EM_JS(void, c2d_gpu_text_reset, (), { if (Module.cppGpuText) { Module.cppGpuText.map.clear(); Module.cppGpuText.x = Module.cppGpuText.y = Module.cppGpuText.rowH = 0; } });
 
 namespace {
@@ -261,6 +293,8 @@ struct WebGpu {
     c2d_gpu_element(id.c_str(), w, h);
     static std::unordered_map<std::string, EMSCRIPTEN_WEBGL_CONTEXT_HANDLE> contexts;
     EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx = contexts[id];
+    // Kept for a resize; a context on an element since replaced is dropped.
+    if (ctx && !c2d_gpu_context_is_for(ctx, id.c_str())) { emscripten_webgl_destroy_context(ctx); ctx = 0; contexts.erase(id); }
     if (!ctx) {
       EmscriptenWebGLContextAttributes a;
       emscripten_webgl_init_context_attributes(&a);
@@ -356,11 +390,13 @@ struct WebGpu {
     t.w = size[0]; t.h = size[1]; t.version = version;
     return &t;
   }
-  // Pixels the caller names by `key` (0: used once), straight RGBA.
+  // Pixels the caller names by `key` (0: used once), straight RGBA; kept
+  // premultiplied (see image()).
+  void fillPremultiplied(gl::GLuint t, const std::uint8_t* rgba, int iw, int ih) { c2d_gpu_premultiply(1); G.fillTexture(t, 0, 0, rgba, iw, ih); c2d_gpu_premultiply(0); }
   gl::GLuint pixelTexture(const std::uint8_t* rgba, int iw, int ih, std::uint32_t key) {
     if (!key) {
       const gl::GLuint t = G.texture(gl::RGBA8, iw, ih, gl::NEAREST);
-      G.fillTexture(t, 0, 0, rgba, iw, ih);
+      fillPremultiplied(t, rgba, iw, ih);
       G.oneOff.push_back(t);
       return t;
     }
@@ -370,7 +406,7 @@ struct WebGpu {
     if (t.tex) { if (pendingUses(t.tex)) G.oneOff.push_back(t.tex); else G.g.DeleteTextures(1, &t.tex); }
     t.tex = G.texture(gl::RGBA8, iw, ih, gl::NEAREST);
     t.w = iw; t.h = ih;
-    G.fillTexture(t.tex, 0, 0, rgba, iw, ih);
+    fillPremultiplied(t.tex, rgba, iw, ih);
     return t.tex;
   }
 
@@ -998,7 +1034,7 @@ struct WebGpu {
     const GpuStyle s = style(extraAlpha);
     if (s.alpha <= 0) return true;
     G.useSolid();
-    return G.image(tex, 0, 0, iw, ih, f, m, !smoothed, s.alpha, s);
+    return G.image(tex, 0, 0, iw, ih, f, m, !smoothed, s.alpha, s, Color{255, 255, 255, 255}, true);
   }
   bool drawCanvas(int context, const float* f9) {
     if (!plain() || context == shadow) return false;
@@ -1006,20 +1042,29 @@ struct WebGpu {
     if (!t) return true;
     return image(t->tex, t->w, t->h, f9, 1, ws->smoothing);
   }
-  bool fillText(const std::string& t, float x, float y, float maxWidth) {
-    if (!plain() || !canvas_detail::isAxisAligned(m) || !(m[0] > 0) || !(m[3] > 0)) return false;
-    const Paint p = fillPaint();
-    if (p.kind != PaintKind::Solid) return false;
+  // Text, filled or stroked, from runs drawn once into the text atlas at the
+  // transform's scale (any transform: the run is placed through it).
+  bool fillText(const std::string& t, float x, float y, float maxWidth) { return text(t, x, y, maxWidth, false); }
+  bool strokeText(const std::string& t, float x, float y, float maxWidth) { return text(t, x, y, maxWidth, true); }
+  bool text(const std::string& t, float x, float y, float maxWidth, bool stroke) {
+    const float det = m[0] * m[3] - m[1] * m[2];
+    if (!plain() || !(std::abs(det) > 1e-12f) || !std::isfinite(det)) return false;
+    if (stroke && !(ws->lineWidth > 0)) return true;
+    const Paint p = stroke ? strokePaint() : fillPaint();
+    if (p.kind != PaintKind::Solid || (stroke && !ws->dash.empty())) return false;
     if (p.colour.a == 0) return true;
-    const float scale = std::max(0.0625f, std::round(std::sqrt(std::abs(m[0] * m[3] - m[1] * m[2])) * 16.f) / 16.f);
+    const float scale = std::max(0.0625f, std::round(std::sqrt(std::abs(det)) * 16.f) / 16.f);
+    const float lw = stroke ? ws->lineWidth : 0.f;
     float out[6];
-    int placed = c2d_gpu_text(static_cast<int>(textAtlas), kTextAtlas, ws->font.c_str(), t.c_str(), ws->textAlign.c_str(), ws->textBaseline.c_str(), ws->direction.c_str(),
-                              ws->letterSpacing.c_str(), ws->wordSpacing.c_str(), ws->fontKerning.c_str(), maxWidth, scale, out);
+    const auto place = [&] {
+      return c2d_gpu_text(static_cast<int>(textAtlas), kTextAtlas, ws->font.c_str(), t.c_str(), ws->textAlign.c_str(), ws->textBaseline.c_str(), ws->direction.c_str(),
+                          ws->letterSpacing.c_str(), ws->wordSpacing.c_str(), ws->fontKerning.c_str(), maxWidth, scale, lw, ws->lineJoin.c_str(), ws->miterLimit, out);
+    };
+    int placed = place();
     if (placed < 0) {
       G.draw();
       c2d_gpu_text_reset();
-      placed = c2d_gpu_text(static_cast<int>(textAtlas), kTextAtlas, ws->font.c_str(), t.c_str(), ws->textAlign.c_str(), ws->textBaseline.c_str(), ws->direction.c_str(),
-                            ws->letterSpacing.c_str(), ws->wordSpacing.c_str(), ws->fontKerning.c_str(), maxWidth, scale, out);
+      placed = place();
     }
     if (placed <= 0) return placed == 0;
     const float f[9] = {0, 0, out[2], out[3], x - out[4] / scale, y - out[5] / scale, out[2] / scale, out[3] / scale, 1};
@@ -1102,3 +1147,4 @@ void presentGpuCanvases() {
   for (auto& [canvas, gpu] : gpuCanvases()) gpu->present();
 }
 }  // namespace
+bool canvasHasGpu(const Canvas& canvas) { return gpuCanvases().count(&canvas) != 0; }

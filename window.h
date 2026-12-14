@@ -177,9 +177,13 @@ public:
     // about a hundred design units, on an iPad about sixty.
     double unitsPerPoint() const;
 
-    // Natively, draw the canvas with the GPU (OpenGL 3.3) when the machine
-    // has it: on by default, CPP_CANVAS_GPU=0 turns it off. Takes effect at
-    // open(); accelerated() says whether the open window got it.
+    // Draw the canvas with the GPU when the machine has it: natively OpenGL
+    // 3.3 (on by default, CPP_CANVAS_GPU=0 turns it off), in a browser WebGL2
+    // (on by default, ?canvas-gpu=0 turns it off). Before open() it is the
+    // choice open() makes. On an open window it switches at once: natively
+    // the window is made again in the same place, in a browser the canvas
+    // element is swapped for a fresh one. Either way the canvas() is new, as
+    // after a resize. accelerated() says whether the window has the GPU now.
     void setAccelerated(bool on);
     bool accelerated() const;
 
