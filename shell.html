@@ -31,6 +31,7 @@
             b.setAttribute('role', 'alert');
             b.style.cssText = 'position:fixed;left:8px;top:8px;z-index:2147483647;max-width:calc(100vw - 16px);padding:8px 10px;' +
               'background:rgba(150,0,0,.94);color:#fff;font:12px/1.45 ui-monospace,Menlo,monospace;border-radius:4px;white-space:pre-wrap';
+            Module.cppDomOwn && Module.cppDomOwn(b);
             document.body.appendChild(b);
           }
           b.textContent += (b.textContent ? '\n' : '') + m;

@@ -104,6 +104,7 @@ EM_JS(int, skia_gl_create, (const char* element, int desynchronized), {
     if (typeof document === 'undefined' || !document.body) return 0;
     canvas = document.createElement('canvas');
     canvas.id = id;
+    Module.cppDomOwn && Module.cppDomOwn(canvas);
     document.body.appendChild(canvas);
   }
   canvas.addEventListener('webglcontextlost', (event) => event.preventDefault(), false);

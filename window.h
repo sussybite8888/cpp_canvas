@@ -206,6 +206,15 @@ public:
     // the headless rigs drive the page with exactly that kind of input.
     // Recorded and otherwise ignored natively.
     void setInputGuard(bool on);
+
+    // Browser only: removes elements something else adds to the document after
+    // this call -- an extension's overlay, an injected script's panel. What
+    // is there already stays; a page that adds its own later passes each one
+    // to Module.cppDomOwn(node) before the current task ends. It tidies, it
+    // does not prevent: an injected <script> has run by the time it is
+    // removed (a Content-Security-Policy is what stops that), and anyone at
+    // the console can call cppDomOwn. Off unless asked for. Page-wide.
+    void setDomGuard(bool on);
     bool desynchronized() const;
 
     // The backing store's size, for a caller that has to reason in real

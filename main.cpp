@@ -780,8 +780,16 @@ int main(int argc, char** argv) {
     char* q = demo_query();
     app.load(parseQuery(q));
     std::free(q);
+    app.window.setDomGuard(true);
     if (!app.open(true)) return 1;
-    emscripten_set_main_loop_arg([](void* p) { static_cast<App*>(p)->frame(); }, &app, 0, true);
+    // The loader open() painted is on screen only once the browser gets to
+    // paint. The first animation frame runs just before that paint and the
+    // second after it, so the program starts from the second.
+    emscripten_async_call([](void*) {
+        emscripten_async_call([](void*) {
+            emscripten_set_main_loop_arg([](void* p) { static_cast<App*>(p)->frame(); }, &app, 0, false);
+        }, nullptr, -1);
+    }, nullptr, -1);
     return 0;
 #else
     const auto flags = flagSettings(argc, argv);

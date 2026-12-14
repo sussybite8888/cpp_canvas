@@ -50,7 +50,7 @@ EM_JS(int, c2d_create, (const char* element, int width, int height, int virtualC
       surface = spare.surface; ctx = spare.ctx;
     } else surface = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(width, height) : document.createElement('canvas');
   }
-  else { const id = UTF8ToString(element); surface = document.getElementById(id) || Object.assign(document.createElement('canvas'), {id}); if (!surface.parentNode) document.body.appendChild(surface); options = {alpha: false, desynchronized: !!desynchronized}; }
+  else { const id = UTF8ToString(element); surface = document.getElementById(id) || Object.assign(document.createElement('canvas'), {id}); if (!surface.parentNode) { Module.cppDomOwn && Module.cppDomOwn(surface); document.body.appendChild(surface); } options = {alpha: false, desynchronized: !!desynchronized}; }
   // Setting the size clears the bitmap and resets the context's state, even
   // when it does not change.
   surface.width = width; surface.height = height;
@@ -143,7 +143,7 @@ EM_JS(int, c2d_recover, (), {
 EM_JS(void, c2d_present, (int id, const char* target), {
   const item = Module.cppCanvasContexts[id], name = UTF8ToString(target);
   let canvas = document.getElementById(name);
-  if (!canvas) { canvas = document.createElement('canvas'); canvas.id = name; document.body.appendChild(canvas); }
+  if (!canvas) { canvas = document.createElement('canvas'); canvas.id = name; Module.cppDomOwn && Module.cppDomOwn(canvas); document.body.appendChild(canvas); }
   canvas.width = item.surface.width; canvas.height = item.surface.height; canvas.getContext('2d').drawImage(item.surface, 0, 0);
 });
 EM_JS(void, c2d_intern, (int id, const char* text), {

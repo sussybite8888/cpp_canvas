@@ -41,12 +41,12 @@ EM_JS(int, c2d_gpu_is_webgl2, (), { return typeof WebGL2RenderingContext !== 'un
 // use would otherwise keep it from ever having a 2D one.
 EM_JS(void, c2d_gpu_release_element, (const char* element), {
   const e = document.getElementById(UTF8ToString(element));
-  if (e && e.parentNode) { const n = e.cloneNode(false); e.parentNode.replaceChild(n, e); }
+  if (e && e.parentNode) { const n = e.cloneNode(false); Module.cppDomOwn && Module.cppDomOwn(n); e.parentNode.replaceChild(n, e); }
 });
 EM_JS(void, c2d_gpu_element, (const char* element, int width, int height), {
   const id = UTF8ToString(element);
   const e = document.getElementById(id) || Object.assign(document.createElement('canvas'), {id});
-  if (!e.parentNode) document.body.appendChild(e);
+  if (!e.parentNode) { Module.cppDomOwn && Module.cppDomOwn(e); document.body.appendChild(e); }
   // A lost WebGL context is never given back to this element: the canvas
   // would stay blank. Module.cppGpuLost asks Window to rebuild the canvas on
   // a fresh element (its next refreshGeometry), where the error can be seen.

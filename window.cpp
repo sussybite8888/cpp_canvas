@@ -183,6 +183,36 @@ EM_JS(void, web_clipboard_set, (const char* text), {
   Module.cppCanvasClipboard = value;
   if (navigator.clipboard) navigator.clipboard.writeText(value).catch(() => {});
 });
+// Window::setDomGuard. Everything in the document when it is turned on is the
+// page's own; after that an element is kept only if whoever added it said so
+// through Module.cppDomOwn. A WeakSet and not an id or an attribute, which the
+// injected element could carry too. The observer is in no global, so a script
+// cannot disconnect it by name.
+EM_JS(void, web_dom_guard, (int on), {
+  if (!on) { if (Module.cppDomRelease) Module.cppDomRelease(); return; }
+  if (Module.cppDomOwn || typeof MutationObserver === 'undefined') return;
+  const owned = new WeakSet();
+  for (const node of document.querySelectorAll('*')) owned.add(node);
+  const seen = new Set();
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (owned.has(node) || !node.parentNode) continue;
+        // Text is how an owned element says things; only loose in the page
+        // itself is it somebody else's.
+        const loose = node.nodeType === 3 && node.textContent.trim() &&
+                      (record.target === document.body || record.target === document.documentElement);
+        if (node.nodeType !== 1 && !loose) continue;
+        node.parentNode.removeChild(node);
+        const name = node.nodeName.toLowerCase();
+        if (!seen.has(name)) { seen.add(name); console.warn('cpp_canvas: removed an injected ' + name); }
+      }
+    }
+  });
+  observer.observe(document, {childList: true, subtree: true});
+  Module.cppDomOwn = (node) => { owned.add(node); return node; };
+  Module.cppDomRelease = () => { observer.disconnect(); delete Module.cppDomOwn; delete Module.cppDomRelease; };
+});
 EM_JS(void, web_set_cursor, (const char* element, const char* shape), {
   const node = document.getElementById(UTF8ToString(element));
   if (node) node.style.cursor = UTF8ToString(shape);
@@ -199,6 +229,7 @@ EM_JS(void, web_replace_canvas, (const char* element), {
   const old = document.getElementById(UTF8ToString(element));
   if (!old) return;
   const fresh = old.cloneNode(false);
+  Module.cppDomOwn && Module.cppDomOwn(fresh);
   old.replaceWith(fresh);
   if (Module.canvas === old) Module.canvas = fresh;
 });
@@ -351,6 +382,7 @@ EM_JS(void, web_soft_keyboard, (int wanted), {
       }
       settle();
     });
+    Module.cppDomOwn && Module.cppDomOwn(node);
     document.body.appendChild(node);
   }
   if (wanted) {
@@ -1677,6 +1709,13 @@ void Window::setDesynchronized(bool on) {
 }
 
 void Window::setInputGuard(bool on) { impl_->inputGuard = on; }
+void Window::setDomGuard(bool on) {
+#ifdef __EMSCRIPTEN__
+  web_dom_guard(on ? 1 : 0);
+#else
+  (void)on;
+#endif
+}
 
 void Window::present() {
 #ifdef __EMSCRIPTEN__

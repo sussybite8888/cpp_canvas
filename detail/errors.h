@@ -59,7 +59,7 @@ EM_JS(void, c2d_error_install, (), {
         'padding:8px 10px;background:rgba(150,0,0,.94);color:#fff;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;border-radius:4px;' +
         'white-space:pre-wrap;overflow-wrap:anywhere;text-align:left';
     }
-    if (!box.isConnected) document.body.appendChild(box);
+    if (!box.isConnected) { Module.cppDomOwn && Module.cppDomOwn(box); document.body.appendChild(box); }
     const m = String(message);
     if (!box.textContent.split(String.fromCharCode(10)).includes(m)) box.textContent += (box.textContent ? String.fromCharCode(10) : '') + m;
   };
