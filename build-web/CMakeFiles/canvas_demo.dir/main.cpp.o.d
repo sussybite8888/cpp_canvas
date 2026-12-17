@@ -421,7 +421,11 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__vector/vector_bool.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__bit_reference \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__vector/pmr.h \
-  /Users/darren/cpp_canvas/svg.h /Users/darren/cpp_canvas/window.h \
+  /Users/darren/cpp_canvas/demo/playground.h \
+  /Users/darren/cpp_canvas/demo/../canvas.h \
+  /Users/darren/cpp_canvas/demo/../svg.h \
+  /Users/darren/cpp_canvas/demo/../window.h \
+  /Users/darren/cpp_canvas/demo/editor.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/algorithm \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/adjacent_find.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/all_of.h \
@@ -524,6 +528,7 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__math/modulo.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__math/remainder.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__math/trigonometric_functions.h \
+  /Users/darren/cpp_canvas/demo/script.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/cstdlib \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/compat/stdlib.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/stdlib.h \
@@ -532,6 +537,9 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/map \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__tree \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/lazy_synth_three_way_comparator.h \
+  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/utility \
+  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/rel_ops.h \
+  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/as_const.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/emscripten/emscripten.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/emscripten/em_asm.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/emscripten/em_js.h \
@@ -541,4 +549,5 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/emscripten/em_types.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/emscripten/promise.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/emscripten/version.h \
-  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/emscripten/wget.h
+  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/emscripten/wget.h \
+  /Users/darren/cpp_canvas/svg.h /Users/darren/cpp_canvas/window.h

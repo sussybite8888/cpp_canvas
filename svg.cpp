@@ -32,6 +32,14 @@ Mat concat(const Mat& a, const Mat& b) {
                a[0]*b[4] + a[2]*b[5] + a[4], a[1]*b[4] + a[3]*b[5] + a[5]};
 }
 Mat shift(float x, float y) { return Mat{1, 0, 0, 1, x, y}; }
+bool invert(const Mat& m, Mat& out) {
+    const float det = m[0]*m[3] - m[1]*m[2];
+    if (!(std::abs(det) > 1e-24f) || !std::isfinite(det)) return false;
+    const float k = 1.f/det;
+    out = Mat{m[3]*k, -m[1]*k, -m[2]*k, m[0]*k, (m[2]*m[5] - m[3]*m[4])*k, (m[1]*m[4] - m[0]*m[5])*k};
+    return true;
+}
+void apply(const Mat& m, float x, float y, float& ox, float& oy) { ox = m[0]*x + m[2]*y + m[4]; oy = m[1]*x + m[3]*y + m[5]; }
 
 // --- text -------------------------------------------------------------------
 bool space(char c) { return c==' '||c=='\t'||c=='\n'||c=='\r'||c=='\f'||c=='\v'; }
@@ -115,7 +123,7 @@ int hexDigit(char c) {
     if (c>='A' && c<='F') return c-'A'+10;
     return -1;
 }
-enum : unsigned char { PaintNone, PaintColor, PaintUnknown };
+enum : unsigned char { PaintNone, PaintColor, PaintUnknown, PaintGradient };
 unsigned char parsePaint(const std::string& raw, Color& out) {
     const std::string v = lower(trim(raw));
     if (v.empty() || v=="none" || v=="transparent") return PaintNone;
@@ -776,6 +784,7 @@ struct Style {
     Color fill{0,0,0,255}, stroke{0,0,0,255};
     std::vector<float> dash;
     float fillOpacity=1, strokeOpacity=1, strokeWidth=1, miterLimit=4, dashOffset=0;
+    int fillGradient=-1, strokeGradient=-1;   ///< index into the scene's gradients, or -1 for a colour
     bool fillOn=true, strokeOn=false, fillEvenOdd=false, clipEvenOdd=false;
     unsigned char cap=0, join=0;
 };
@@ -797,8 +806,61 @@ struct Anim {
     bool additive=false, freeze=false, discrete=false, spline=false;
 };
 
+// --- paint servers ----------------------------------------------------------
+// A <linearGradient> or <radialGradient> with its href chain folded in, in
+// gradient space: before gradientTransform and the bounding-box mapping.
+enum : unsigned char { SpreadPad, SpreadReflect, SpreadRepeat };
+using Stops = std::vector<std::pair<float, Color>>;
+
+struct GradientDef {
+    Stops stops;                 ///< offsets clamped to [0, 1] and non-decreasing
+    Mat transform = kUnit;       ///< gradientTransform
+    float v[6]{};                ///< linear: x1 y1 x2 y2; radial: cx cy r fx fy fr
+    bool radial = false, boxUnits = true;
+    unsigned char spread = SpreadPad;
+};
+
+// A gradient as one node paints with it. Canvas gradients live in the user
+// space of the draw and pad at both ends; an SVG gradient may be stretched by
+// the node's bounding box, transformed, and repeated. Resolving per node
+// turns the one into the other:
+//   Direct  a canvas gradient in the node's user space. Always possible for a
+//           linear gradient: under any affine map its colour is still an
+//           affine function of position, so it is just another linear
+//           gradient. A radial one only survives a similarity.
+//   Mapped  a radial gradient under a stretch or skew, which is elliptical in
+//           user space. Painted in gradient space instead, the canvas
+//           transform carrying it back. A fill carries its path there through
+//           the inverse map, which is exact: a fill covers the same pixels
+//           under any affine map. A stroke's outline does not survive that,
+//           so it is stroked as it is into a layer and the gradient painted
+//           through it ('source-in'): one layer per draw, for the rare case.
+//   Solid   what SVG paints for a degenerate gradient: its last stop.
+// spreadMethod reflect/repeat is unrolled into enough periods of stops to
+// cover the node's bounds, so the canvas's own padding never shows.
+enum : unsigned char { GradHidden, GradSolid, GradDirect, GradMapped };
+struct GradPaint {
+    Stops stops;
+    Path2D baked;                ///< Mapped: the path in gradient space (fill), or a box covering the stroke
+    Mat toUser = kUnit;          ///< Mapped: gradient space -> user space
+    float g[6]{};                ///< createLinearGradient(x0 y0 x1 y1) / createRadialGradient(x0 y0 r0 x1 y1 r1)
+    Color solid{0,0,0,0};
+    int def = -1;
+    unsigned char mode = GradHidden;
+    bool radial = false;
+    bool geometric = false;      ///< depends on the node's geometry, so animated geometry re-resolves it
+    // The canvas gradient, made on first draw and kept: a CanvasGradient is a
+    // shared object independent of the canvas that made it, so every frame
+    // and every canvas can reuse it. Remade only when the canvas's colour tint
+    // changes, which washes stops the way it washes flat colours.
+    mutable CanvasGradient made;
+    mutable Color madeTint{0,0,0,0};
+};
+
 struct Node {
     Style style;
+    // Gradients resolved against this node's own geometry (fill, stroke).
+    std::shared_ptr<GradPaint> fillPaint, strokePaint;
     Mat transform = kUnit;
     Path2D path;
     std::vector<float> points;
@@ -952,15 +1014,24 @@ void arcCubics(Path2D& out, float cx, float cy, float rx, float ry, float rot, f
 }
 void appendBaked(Path2D& dst, const Path2D& src, const Mat& m) {
     const size_t base = dst.segments().size();
-    bool open = false;
-    float cx=0, cy=0;
+    // `open`: a subpath is in progress. `have`: there is a current point at
+    // all -- after closePath there is (the subpath's start), and a lineTo
+    // draws from it, as in the canvas.
+    bool open = false, have = false;
+    float cx=0, cy=0, sx=0, sy=0;
     for (const Path2D::Segment& s : src.segments()) {
         const float* v = s.v;
         switch (s.command) {
-        case Path2D::Command::Move: dst.moveTo(v[0], v[1]); open=true; cx=v[0]; cy=v[1]; break;
-        case Path2D::Command::Line: if (!open) { dst.moveTo(v[0],v[1]); open=true; } else dst.lineTo(v[0], v[1]); cx=v[0]; cy=v[1]; break;
-        case Path2D::Command::Quadratic: if (!open) { dst.moveTo(cx,cy); open=true; } dst.quadraticCurveTo(v[0],v[1],v[2],v[3]); cx=v[2]; cy=v[3]; break;
-        case Path2D::Command::Bezier: if (!open) { dst.moveTo(cx,cy); open=true; } dst.bezierCurveTo(v[0],v[1],v[2],v[3],v[4],v[5]); cx=v[4]; cy=v[5]; break;
+        case Path2D::Command::Move: dst.moveTo(v[0], v[1]); open=have=true; cx=sx=v[0]; cy=sy=v[1]; break;
+        case Path2D::Command::Line:
+            if (!open) {
+                if (have) { dst.moveTo(cx, cy); dst.lineTo(v[0], v[1]); sx=cx; sy=cy; }
+                else { dst.moveTo(v[0], v[1]); sx=v[0]; sy=v[1]; }
+                open=have=true;
+            } else dst.lineTo(v[0], v[1]);
+            cx=v[0]; cy=v[1]; break;
+        case Path2D::Command::Quadratic: if (!open) { dst.moveTo(cx,cy); sx=cx; sy=cy; open=have=true; } dst.quadraticCurveTo(v[0],v[1],v[2],v[3]); cx=v[2]; cy=v[3]; break;
+        case Path2D::Command::Bezier: if (!open) { dst.moveTo(cx,cy); sx=cx; sy=cy; open=have=true; } dst.bezierCurveTo(v[0],v[1],v[2],v[3],v[4],v[5]); cx=v[4]; cy=v[5]; break;
         case Path2D::Command::Arc:
         case Path2D::Command::Ellipse: {
             const bool circle = s.command == Path2D::Command::Arc;
@@ -972,15 +1043,22 @@ void appendBaked(Path2D& dst, const Path2D& src, const Mat& m) {
             const float cs = std::cos(rot), sn = std::sin(rot);
             const float px = v[0] + rx*std::cos(a0)*cs - ry*std::sin(a0)*sn;
             const float py = v[1] + rx*std::cos(a0)*sn + ry*std::sin(a0)*cs;
-            if (!open) { dst.moveTo(px, py); open = true; } else dst.lineTo(px, py);
+            if (open) dst.lineTo(px, py);
+            else if (have) { dst.moveTo(cx, cy); dst.lineTo(px, py); sx=cx; sy=cy; }
+            else { dst.moveTo(px, py); sx=px; sy=py; }
+            open = have = true;
             arcCubics(dst, v[0], v[1], rx, ry, rot, a0, sweep);
             const float qx = v[0] + rx*std::cos(a0+sweep)*cs - ry*std::sin(a0+sweep)*sn;
             const float qy = v[1] + rx*std::cos(a0+sweep)*sn + ry*std::sin(a0+sweep)*cs;
             cx = qx; cy = qy; break; }
-        case Path2D::Command::ArcTo: if (!open) { dst.moveTo(v[0],v[1]); open=true; } else dst.lineTo(v[0], v[1]); dst.lineTo(v[2], v[3]); cx=v[2]; cy=v[3]; break;
+        case Path2D::Command::ArcTo:
+            if (open) dst.lineTo(v[0], v[1]);
+            else if (have) { dst.moveTo(cx, cy); dst.lineTo(v[0], v[1]); sx=cx; sy=cy; }
+            else { dst.moveTo(v[0], v[1]); sx=v[0]; sy=v[1]; }
+            open = have = true; dst.lineTo(v[2], v[3]); cx=v[2]; cy=v[3]; break;
         case Path2D::Command::Rect:
             dst.moveTo(v[0],v[1]); dst.lineTo(v[0]+v[2],v[1]); dst.lineTo(v[0]+v[2],v[1]+v[3]); dst.lineTo(v[0],v[1]+v[3]); dst.closePath();
-            open = false; cx=v[0]; cy=v[1]; break;
+            open = false; have = true; cx=sx=v[0]; cy=sy=v[1]; break;
         case Path2D::Command::RoundRect: {
             const float x=std::min(v[0],v[0]+v[2]), y=std::min(v[1],v[1]+v[3]);
             const float w=std::abs(v[2]), h=std::abs(v[3]), r=std::min(std::max(v[4],0.f), std::min(w,h)/2);
@@ -989,8 +1067,8 @@ void appendBaked(Path2D& dst, const Path2D& src, const Mat& m) {
             dst.lineTo(x+w, y+h-r); arcCubics(dst, x+w-r, y+h-r, r, r, 0, 0, kPi/2);
             dst.lineTo(x+r, y+h); arcCubics(dst, x+r, y+h-r, r, r, 0, kPi/2, kPi/2);
             dst.lineTo(x, y+r); arcCubics(dst, x+r, y+r, r, r, 0, kPi, kPi/2);
-            dst.closePath(); open=false; cx=x; cy=y; break; }
-        case Path2D::Command::Close: dst.closePath(); open=false; cx=0; cy=0; break;
+            dst.closePath(); open=false; have=true; cx=sx=x; cy=sy=y; break; }
+        case Path2D::Command::Close: dst.closePath(); open=false; cx=sx; cy=sy; break;
         }
     }
     std::vector<Path2D::Segment>& segs = dst.segments();
@@ -1008,6 +1086,254 @@ void appendBaked(Path2D& dst, const Path2D& src, const Mat& m) {
             segs[i].v[k*2+1] = m[1]*px + m[3]*py + m[5];
         }
     }
+}
+
+// --- gradient resolution ----------------------------------------------------
+struct Bounds {
+    float x0=1e30f, y0=1e30f, x1=-1e30f, y1=-1e30f;
+    void add(float x, float y) {
+        if (!std::isfinite(x) || !std::isfinite(y)) return;
+        x0 = std::min(x0, x); x1 = std::max(x1, x); y0 = std::min(y0, y); y1 = std::max(y1, y);
+    }
+    bool valid() const { return x1 >= x0 && y1 >= y0; }
+};
+
+// Parameters in (0, 1) where one coordinate of a quadratic or cubic Bezier
+// turns: the curve's extremes lie there or at its ends.
+int quadTurns(float p0, float p1, float p2, float* t) {
+    const float den = p0 - 2*p1 + p2;
+    if (den == 0) return 0;
+    const float u = (p0 - p1) / den;
+    if (u > 0 && u < 1) { t[0] = u; return 1; }
+    return 0;
+}
+int cubicTurns(float p0, float p1, float p2, float p3, float* t) {
+    // B'(t)/3 = a t^2 + b t + c
+    const double a = -p0 + 3.0*p1 - 3.0*p2 + p3, b = 2.0*(p0 - 2.0*p1 + p2), c = p1 - p0;
+    int n = 0;
+    const auto keep = [&](double u) { if (u > 0 && u < 1) t[n++] = static_cast<float>(u); };
+    if (std::abs(a) < 1e-12) { if (b != 0) keep(-c/b); return n; }
+    const double disc = b*b - 4*a*c;
+    if (disc < 0) return 0;
+    const double s = std::sqrt(disc);
+    keep((-b + s) / (2*a)); keep((-b - s) / (2*a));
+    return n;
+}
+
+Path2D gBoundsScratch;   // arcs baked to curves, reused so bounds allocate once
+
+// The path's tight bounding box -- the geometry SVG's objectBoundingBox means,
+// without stroke -- in its own coordinates. Arcs are measured through their
+// cubic form, whose ends sit on the axis extremes of every full ellipse.
+void pathBounds(const Path2D& path, Bounds& box) {
+    gBoundsScratch.clear();
+    appendBaked(gBoundsScratch, path, kUnit);
+    float cx = 0, cy = 0, sx = 0, sy = 0;
+    for (const Path2D::Segment& s : gBoundsScratch.segments()) {
+        const float* v = s.v;
+        float t[2];
+        switch (s.command) {
+        case Path2D::Command::Move: box.add(v[0], v[1]); cx=sx=v[0]; cy=sy=v[1]; break;
+        case Path2D::Command::Line: box.add(v[0], v[1]); cx=v[0]; cy=v[1]; break;
+        case Path2D::Command::Quadratic: {
+            box.add(v[2], v[3]);
+            for (int axis = 0; axis < 2; ++axis) {
+                const float p0 = axis ? cy : cx;
+                for (int k = 0, n = quadTurns(p0, v[axis], v[2+axis], t); k < n; ++k) {
+                    const float u = t[k], m = 1-u;
+                    box.add(m*m*cx + 2*m*u*v[0] + u*u*v[2], m*m*cy + 2*m*u*v[1] + u*u*v[3]);
+                }
+            }
+            cx=v[2]; cy=v[3]; break; }
+        case Path2D::Command::Bezier: {
+            box.add(v[4], v[5]);
+            for (int axis = 0; axis < 2; ++axis) {
+                const float p0 = axis ? cy : cx;
+                for (int k = 0, n = cubicTurns(p0, v[axis], v[2+axis], v[4+axis], t); k < n; ++k) {
+                    const float u = t[k], m = 1-u;
+                    const float a = m*m*m, b = 3*m*m*u, c = 3*m*u*u, d = u*u*u;
+                    box.add(a*cx + b*v[0] + c*v[2] + d*v[4], a*cy + b*v[1] + c*v[3] + d*v[5]);
+                }
+            }
+            cx=v[4]; cy=v[5]; break; }
+        case Path2D::Command::Close: cx=sx; cy=sy; break;
+        default: break;   // appendBaked leaves nothing else
+        }
+    }
+}
+
+// The largest t whose circle of a two-point radial gradient (v: cx cy r fx fy
+// fr) passes through (px, py), or false if none does.
+bool radialT(const float* v, float px, float py, float& t) {
+    const double cdx = v[0]-v[3], cdy = v[1]-v[4], dr = v[2]-v[5];
+    const double pdx = px-v[3], pdy = py-v[4];
+    const double a = cdx*cdx + cdy*cdy - dr*dr;
+    const double b = pdx*cdx + pdy*cdy + v[5]*dr;
+    const double c = pdx*pdx + pdy*pdy - double(v[5])*v[5];
+    bool found = false; double best = 0;
+    const auto consider = [&](double u) { if (std::isfinite(u) && v[5] + u*dr >= 0 && (!found || u > best)) { best = u; found = true; } };
+    if (std::abs(a) <= 1e-9 * (cdx*cdx + cdy*cdy + dr*dr)) { if (b != 0) consider(c / (2*b)); }
+    else {
+        const double disc = b*b - a*c;
+        if (disc >= 0) { const double s = std::sqrt(disc); consider((b+s)/a); consider((b-s)/a); }
+    }
+    if (found) t = static_cast<float>(best);
+    return found;
+}
+
+// Unrolls periods kmin..kmax of a reflected or repeated gradient into one
+// padded ramp spanning them all.
+void unrollStops(Stops& stops, unsigned char spread, int kmin, int kmax) {
+    Stops period = stops;
+    // Each period is flat before its first stop and after its last; with the
+    // periods laid end to end, those flats have to be stops of their own.
+    if (period.front().first > 0) period.insert(period.begin(), {0.f, period.front().second});
+    if (period.back().first < 1) period.push_back({1.f, period.back().second});
+    stops.clear();
+    const float span = static_cast<float>(kmax - kmin);
+    float last = 0;
+    for (int k = kmin; k < kmax; ++k) {
+        const bool flip = spread == SpreadReflect && (k & 1);
+        for (size_t i = 0; i < period.size(); ++i) {
+            const auto& s = period[flip ? period.size()-1-i : i];
+            const float local = flip ? 1 - s.first : s.first;
+            last = std::min(1.f, std::max(last, (static_cast<float>(k - kmin) + local) / span));
+            stops.emplace_back(last, s.second);
+        }
+    }
+}
+
+constexpr int kMaxPeriods = 128;
+
+// Resolves gradient `def` (scene index `index`) against one node's path. The
+// result is in the node's user space -- the space its path is drawn in.
+void resolvePaint(const GradientDef& def, int index, const Path2D& path, const Style& style, bool stroke, GradPaint& out) {
+    out.stops = def.stops;
+    out.baked.clear();
+    out.toUser = kUnit;
+    out.def = index;
+    out.mode = GradHidden;
+    out.radial = def.radial;
+    out.geometric = def.boxUnits || def.spread != SpreadPad;
+    out.made = CanvasGradient();
+    if (def.stops.empty()) return;
+    out.solid = def.stops.back().second;
+    if (def.stops.size() == 1) { out.mode = GradSolid; return; }
+
+    Mat toUser = def.transform;
+    Bounds box;
+    if (def.boxUnits || def.spread != SpreadPad || (def.radial && stroke)) pathBounds(path, box);
+    // How far a stroke reaches past the path: half its width, more at a miter.
+    const float pad = stroke ? style.strokeWidth * 0.5f * std::max(1.4143f, style.join == 0 ? style.miterLimit : 1.f) : 0.f;
+    if (def.boxUnits) {
+        // A box with no area has no units to measure the gradient in: SVG
+        // then paints nothing at all (a horizontal line's stroke vanishes).
+        if (!box.valid() || !(box.x1 > box.x0) || !(box.y1 > box.y0)) return;
+        toUser = concat(Mat{box.x1-box.x0, 0, 0, box.y1-box.y0, box.x0, box.y0}, def.transform);
+    }
+    Mat fromUser;
+    if (!invert(toUser, fromUser)) return;
+
+    float v[6];
+    std::copy(def.v, def.v + 6, v);
+    // Degenerate gradients paint their last stop (SVG 1.1, 13.2.2 and 13.2.3).
+    if (!def.radial && v[0] == v[2] && v[1] == v[3]) { out.mode = GradSolid; return; }
+    if (def.radial && !(v[2] > 0)) { out.mode = GradSolid; return; }
+
+    if (def.spread != SpreadPad && box.valid()) {
+        // How far the gradient's t runs across the node, stroke included: t
+        // over a box is extreme at a corner (linear t is affine; radial t has
+        // disc-shaped sublevel sets), so the corners bound it.
+        const float corners[4][2] = {{box.x0-pad, box.y0-pad}, {box.x1+pad, box.y0-pad}, {box.x0-pad, box.y1+pad}, {box.x1+pad, box.y1+pad}};
+        float tmin = 1e30f, tmax = -1e30f;
+        bool any = false;
+        for (const auto& c : corners) {
+            float gx, gy, t;
+            apply(fromUser, c[0], c[1], gx, gy);
+            if (!def.radial) {
+                const float dx = v[2]-v[0], dy = v[3]-v[1];
+                t = ((gx-v[0])*dx + (gy-v[1])*dy) / (dx*dx + dy*dy);
+            } else {
+                // v is cx cy r fx fy fr here.
+                if (!radialT(v, gx, gy, t)) continue;
+            }
+            tmin = std::min(tmin, t); tmax = std::max(tmax, t);
+            any = true;
+        }
+        int kmin = 0, kmax = 1;
+        if (any) {
+            kmax = static_cast<int>(std::ceil(std::min(tmax, 1e6f)));
+            if (!def.radial) kmin = static_cast<int>(std::floor(std::max(tmin, -1e6f)));
+            else {
+                // Inward, the circles shrink to nothing at r(t) = 0: periods
+                // before that are as far in as the canvas can reach.
+                const float dr = v[2] - v[5];
+                kmin = dr > 0 ? -static_cast<int>(std::floor(std::min(v[5]/dr, 1e6f))) : 0;
+            }
+            kmax = std::max(kmax, kmin + 1);
+            if (kmax - kmin > kMaxPeriods) {
+                // Thinner than a pixel a period, as a rule: keep the periods
+                // nearest the gradient's own [0, 1], and let the rest pad.
+                kmin = std::max(kmin, -kMaxPeriods/2);
+                kmax = std::min(kmax, kmin + kMaxPeriods);
+            }
+        }
+        if (kmin < 0 || kmax > 1) {
+            unrollStops(out.stops, def.spread, kmin, kmax);
+            if (!def.radial) {
+                const float dx = v[2]-v[0], dy = v[3]-v[1], x0 = v[0], y0 = v[1];
+                v[0] = x0 + kmin*dx; v[1] = y0 + kmin*dy;
+                v[2] = x0 + kmax*dx; v[3] = y0 + kmax*dy;
+            } else {
+                const float fx = v[3], fy = v[4], fr = v[5], dx = v[0]-fx, dy = v[1]-fy, dr = v[2]-fr;
+                v[3] = fx + kmin*dx; v[4] = fy + kmin*dy; v[5] = std::max(0.f, fr + kmin*dr);
+                v[0] = fx + kmax*dx; v[1] = fy + kmax*dy; v[2] = fr + kmax*dr;
+            }
+        }
+    }
+
+    if (!def.radial) {
+        // t(p) = (p - p1).d / |d|^2 in gradient space; carried into user space
+        // it is g.q + const with g = L^T d / |d|^2 (L: fromUser's linear part).
+        const float dx = v[2]-v[0], dy = v[3]-v[1], dd = dx*dx + dy*dy;
+        const float gx = (fromUser[0]*dx + fromUser[1]*dy) / dd;
+        const float gy = (fromUser[2]*dx + fromUser[3]*dy) / dd;
+        const float gg = gx*gx + gy*gy;
+        if (!(gg > 0) || !std::isfinite(gg)) return;
+        float x0, y0;
+        apply(toUser, v[0], v[1], x0, y0);
+        out.g[0] = x0; out.g[1] = y0; out.g[2] = x0 + gx/gg; out.g[3] = y0 + gy/gg;
+        out.mode = GradDirect;
+        return;
+    }
+    const float a = toUser[0], b = toUser[1], c = toUser[2], d = toUser[3];
+    const float norm = a*a + b*b + c*c + d*d;
+    const bool similar = std::abs(a*c + b*d) <= 1e-4f*norm && std::abs((a*a + b*b) - (c*c + d*d)) <= 1e-4f*norm;
+    if (similar) {
+        // A similarity keeps circles circles.
+        const float s = std::sqrt(std::abs(a*d - b*c));
+        apply(toUser, v[3], v[4], out.g[0], out.g[1]);
+        out.g[2] = v[5]*s;
+        apply(toUser, v[0], v[1], out.g[3], out.g[4]);
+        out.g[5] = v[2]*s;
+        out.mode = GradDirect;
+        return;
+    }
+    out.g[0] = v[3]; out.g[1] = v[4]; out.g[2] = v[5];
+    out.g[3] = v[0]; out.g[4] = v[1]; out.g[5] = v[2];
+    out.toUser = toUser;
+    if (!stroke) appendBaked(out.baked, path, fromUser);
+    else {
+        if (!box.valid()) return;
+        Bounds cover;
+        const float corners[4][2] = {{box.x0-pad, box.y0-pad}, {box.x1+pad, box.y0-pad}, {box.x0-pad, box.y1+pad}, {box.x1+pad, box.y1+pad}};
+        for (const auto& c : corners) { float gx, gy; apply(fromUser, c[0], c[1], gx, gy); cover.add(gx, gy); }
+        // A pixel of slack: the layer's edge pixels are part covered.
+        const float slack = 2.f / std::sqrt(std::abs(toUser[0]*toUser[3] - toUser[1]*toUser[2]));
+        out.baked.rect(cover.x0 - slack, cover.y0 - slack, cover.x1 - cover.x0 + 2*slack, cover.y1 - cover.y0 + 2*slack);
+    }
+    out.mode = GradMapped;
+    out.geometric = true;
 }
 
 // --- SMIL -------------------------------------------------------------------
@@ -1069,7 +1395,8 @@ Mat transformOf(unsigned char type, const float* v) {
 struct Props {
     Style style;
     std::string transform, origin, clipRef;
-    float opacity = 1;
+    Color stopColor{0,0,0,255};   // <stop> only: not inherited, so not in Style
+    float opacity = 1, stopOpacity = 1;
     bool visible = true;
 };
 
@@ -1089,10 +1416,13 @@ bool geomSlot(unsigned char shape, const std::string& name, unsigned char& slot)
 
 struct Builder {
     std::vector<Clip>& clips;
+    std::vector<GradientDef>& gradients;
     std::vector<std::string>& warnings;
     std::unordered_map<std::string, const XNode*> ids;
-    std::unordered_map<std::string, int> clipCache;
+    std::unordered_map<std::string, int> clipCache, gradientCache;
     std::vector<CssRule> css;
+    // The viewport userSpaceOnUse percentages are measured against.
+    float viewW = 100, viewH = 100;
 
     void warn(const std::string& message) {
         for (const std::string& w : warnings) if (w == message) return;
@@ -1107,19 +1437,20 @@ struct Builder {
 
     void applyDecl(Props& p, const std::string& key, const std::string& value) {
         Style& s = p.style;
-        if (key=="fill") {
+        if (key=="fill" || key=="stroke") {
+            const bool isFill = key=="fill";
+            bool& on = isFill ? s.fillOn : s.strokeOn;
+            int& gradient = isFill ? s.fillGradient : s.strokeGradient;
             Color c;
-            const unsigned char kind = parsePaint(value, c);
-            if (kind==PaintNone) s.fillOn = false;
-            else if (kind==PaintColor) { s.fill = c; s.fillOn = true; }
-            else warn("SVG: unsupported fill paint: " + value);
-        } else if (key=="stroke") {
-            Color c;
-            const unsigned char kind = parsePaint(value, c);
-            if (kind==PaintNone) s.strokeOn = false;
-            else if (kind==PaintColor) { s.stroke = c; s.strokeOn = true; }
-            else warn("SVG: unsupported stroke paint: " + value);
+            int g = -1;
+            const unsigned char kind = paint(value, c, g);
+            if (kind==PaintNone) { on = false; gradient = -1; }
+            else if (kind==PaintColor) { (isFill ? s.fill : s.stroke) = c; on = true; gradient = -1; }
+            else if (kind==PaintGradient) { gradient = g; on = true; }
+            else warn("SVG: unsupported " + key + " paint: " + value);
         }
+        else if (key=="stop-color") { Color c; if (parsePaint(value, c) == PaintColor) p.stopColor = c; else warn("SVG: unsupported stop-color: " + value); }
+        else if (key=="stop-opacity") p.stopOpacity = std::min(1.f, std::max(0.f, scalar(value, 1)));
         else if (key=="fill-opacity") s.fillOpacity = std::min(1.f, std::max(0.f, scalar(value, 1)));
         else if (key=="stroke-opacity") s.strokeOpacity = std::min(1.f, std::max(0.f, scalar(value, 1)));
         else if (key=="opacity") p.opacity = std::min(1.f, std::max(0.f, scalar(value, 1)));
@@ -1144,6 +1475,130 @@ struct Builder {
         else if (key=="transform-origin") p.origin = value;
         else if (key=="display") { if (value=="none") p.visible = false; }
         else if (key=="visibility") { if (value=="hidden" || value=="collapse") p.visible = false; }
+    }
+
+    // A fill or stroke value: none, a colour, or url(#id) with an optional
+    // fallback colour for when the reference cannot be used.
+    unsigned char paint(const std::string& value, Color& color, int& gradient) {
+        const std::string v = trim(value);
+        if (v.compare(0, 4, "url(") != 0) return parsePaint(v, color);
+        const size_t close = v.find(')');
+        if (close == std::string::npos) return PaintUnknown;
+        const std::string ref = trim(v.substr(4, close-4));
+        const std::string fallback = trim(v.substr(close+1));
+        const size_t hash = ref.find('#');
+        const size_t stop = ref.find_first_of("'\"", hash == std::string::npos ? 0 : hash+1);
+        const int g = hash == std::string::npos ? -1
+                    : gradientFor(trim(ref.substr(hash+1, (stop==std::string::npos ? ref.size() : stop) - hash - 1)));
+        if (g >= 0) {
+            const GradientDef& def = gradients[static_cast<size_t>(g)];
+            if (def.stops.empty()) return PaintNone;     // a gradient without stops paints nothing
+            if (def.stops.size() == 1) { color = def.stops[0].second; return PaintColor; }
+            gradient = g;
+            return PaintGradient;
+        }
+        if (!fallback.empty()) return parsePaint(fallback, color);
+        warn("SVG: paint server not found: " + v);
+        return PaintNone;
+    }
+
+    // A coordinate of a gradient: a number, or a percentage resolved once the
+    // gradient's units are known.
+    struct GradLength { float value = 0; bool percent = false, set = false; };
+    static GradLength gradLength(const std::string* text) {
+        GradLength out;
+        if (!text) return out;
+        out.value = scalar(*text, 0);
+        out.percent = text->find('%') != std::string::npos;
+        out.set = true;
+        return out;
+    }
+
+    // <linearGradient>/<radialGradient> #id with its href chain folded in, as
+    // an index into `gradients`; -1 if it is not a gradient.
+    int gradientFor(const std::string& id) {
+        auto cached = gradientCache.find(id);
+        if (cached != gradientCache.end()) return cached->second;
+        gradientCache.emplace(id, -1);   // also what a reference cycle back to here finds
+        auto it = ids.find(id);
+        if (it == ids.end()) return -1;
+        const auto isGradient = [](const XNode* x) { return x->name == "linearGradient" || x->name == "radialGradient"; };
+        if (!isGradient(it->second)) { warn("SVG: unsupported paint server <" + it->second->name + ">"); return -1; }
+
+        // An attribute or the stops not given here come from the gradient
+        // href names, and so on down the chain; geometry only from the same kind.
+        std::vector<const XNode*> chain{it->second};
+        while (chain.size() < 16) {
+            const std::string* href = chain.back()->find("href");
+            const size_t hash = href ? href->find('#') : std::string::npos;
+            if (hash == std::string::npos) break;
+            auto next = ids.find(href->substr(hash+1));
+            if (next == ids.end() || !isGradient(next->second)) break;
+            if (std::find(chain.begin(), chain.end(), next->second) != chain.end()) break;
+            chain.push_back(next->second);
+        }
+        const auto attr = [&](const char* key, bool sameKind) -> const std::string* {
+            for (const XNode* x : chain) {
+                if (sameKind && x->name != chain.front()->name) continue;
+                if (const std::string* v = x->find(key)) return v;
+            }
+            return nullptr;
+        };
+
+        GradientDef def;
+        def.radial = chain.front()->name == "radialGradient";
+        if (const std::string* u = attr("gradientUnits", false)) def.boxUnits = trim(*u) != "userSpaceOnUse";
+        if (const std::string* t = attr("gradientTransform", false)) def.transform = parseTransform(*t);
+        if (const std::string* sm = attr("spreadMethod", false)) {
+            const std::string m = trim(*sm);
+            def.spread = m=="reflect" ? SpreadReflect : m=="repeat" ? SpreadRepeat : SpreadPad;
+        }
+
+        // Percentages: of the bounding box (so 50% is 0.5), or of the
+        // viewport -- its width, its height, or for a radius its normalised
+        // diagonal sqrt((w^2 + h^2) / 2).
+        const float diagonal = std::sqrt((viewW*viewW + viewH*viewH) / 2);
+        const auto resolveLength = [&](const GradLength& l, float fallbackPercent, int axis) {
+            const float ref = def.boxUnits ? 1.f : axis == 0 ? viewW : axis == 1 ? viewH : diagonal;
+            if (!l.set) return fallbackPercent / 100.f * ref;
+            if (l.percent) return l.value / 100.f * ref;
+            return l.value;
+        };
+        if (!def.radial) {
+            static const char* keys[4] = {"x1", "y1", "x2", "y2"};
+            static const float defaults[4] = {0, 0, 100, 0};
+            for (int i = 0; i < 4; ++i) def.v[i] = resolveLength(gradLength(attr(keys[i], true)), defaults[i], i & 1);
+        } else {
+            def.v[0] = resolveLength(gradLength(attr("cx", true)), 50, 0);
+            def.v[1] = resolveLength(gradLength(attr("cy", true)), 50, 1);
+            def.v[2] = resolveLength(gradLength(attr("r", true)), 50, 2);
+            const GradLength fx = gradLength(attr("fx", true)), fy = gradLength(attr("fy", true));
+            def.v[3] = fx.set ? resolveLength(fx, 0, 0) : def.v[0];
+            def.v[4] = fy.set ? resolveLength(fy, 0, 1) : def.v[1];
+            def.v[5] = std::max(0.f, resolveLength(gradLength(attr("fr", true)), 0, 2));
+        }
+
+        for (const XNode* x : chain) {
+            for (const XNode& kid : x->kids) {
+                if (kid.name != "stop") continue;
+                float offset = 0;
+                if (const std::string* o = kid.find("offset")) {
+                    offset = scalar(*o, 0);
+                    if (o->find('%') != std::string::npos) offset /= 100.f;
+                }
+                // Clamped to [0, 1], and never before the stop ahead of it.
+                offset = std::min(1.f, std::max(offset, def.stops.empty() ? 0.f : def.stops.back().first));
+                Props p;
+                resolve(kid, Style{}, p);
+                def.stops.emplace_back(offset, faded(p.stopColor, p.stopOpacity));
+            }
+            if (!def.stops.empty()) break;
+        }
+
+        const int index = static_cast<int>(gradients.size());
+        gradients.push_back(std::move(def));
+        gradientCache[id] = index;
+        return index;
     }
 
     void resolve(const XNode& x, const Style& parent, Props& p) {
@@ -1351,12 +1806,19 @@ struct Builder {
         return true;
     }
 
+    std::shared_ptr<GradPaint> paintFor(int gradient, const Node& node, bool stroke) {
+        auto paint = std::make_shared<GradPaint>();
+        resolvePaint(gradients[static_cast<size_t>(gradient)], gradient, node.path, node.style, stroke, *paint);
+        return paint;
+    }
+
     bool build(const XNode& x, const Style& parent, Node& out, int depth) {
         if (depth > 40) { warn("SVG: tree too deep"); return false; }
         const std::string& tag = x.name;
         if (tag=="defs" || tag=="clipPath" || tag=="style" || tag=="title" || tag=="desc" || tag=="metadata" ||
-            tag=="symbol" || tag=="mask" || tag=="marker" || tag=="filter" || tag=="pattern" || tag=="script") return false;
-        if (tag=="linearGradient" || tag=="radialGradient" || tag=="text" || tag=="foreignObject") {
+            tag=="symbol" || tag=="mask" || tag=="marker" || tag=="filter" || tag=="pattern" || tag=="script" ||
+            tag=="linearGradient" || tag=="radialGradient") return false;   // drawn only when referenced
+        if (tag=="text" || tag=="foreignObject") {
             warn("SVG: unsupported element <" + tag + ">");
             return false;
         }
@@ -1410,6 +1872,10 @@ struct Builder {
             out.kids.emplace_back();
             if (!build(kid, out.style, out.kids.back(), depth+1)) out.kids.pop_back();
         }
+        if (out.shape != ShapeNone) {
+            if (out.style.fillOn && out.style.fillGradient >= 0) out.fillPaint = paintFor(out.style.fillGradient, out, false);
+            if (out.style.strokeOn && out.style.strokeGradient >= 0) out.strokePaint = paintFor(out.style.strokeGradient, out, true);
+        }
         return out.shape != ShapeNone || out.image || !out.kids.empty() || !out.anims.empty();
     }
 };
@@ -1450,6 +1916,7 @@ void measure(const Node& n, const Mat& parent, Box& box) {
 struct SvgDocument::Scene {
     svgc::Node root;
     std::vector<svgc::Clip> clips;
+    std::vector<svgc::GradientDef> gradients;
     bool spills = false;
     bool animated = false;
 };
@@ -1459,8 +1926,69 @@ namespace svgc {
 Path2D gShape;         // one reusable scratch buffer keeps render() allocation-free
 Path2D gViewportBox;   // the same, for the viewport clip rect
 Path2D gImageClip;     // and for a sliced <image>'s own box
+GradPaint gFramePaint[2];   // fill and stroke gradients re-resolved for geometry that animates
 
-void drawNode(const Node& n, const std::vector<Clip>& clips, Canvas& canvas, float time, float alpha) {
+// The paint resolved at build, or -- when the node's geometry animates and
+// the paint depends on it -- the same gradient resolved for this frame's path.
+const GradPaint* framePaint(const std::shared_ptr<GradPaint>& built, const std::vector<GradientDef>& gradients,
+                            const Path2D& path, const Node& n, bool stroke) {
+    if (!built || !built->geometric || &path == &n.path) return built.get();
+    GradPaint& scratch = gFramePaint[stroke ? 1 : 0];
+    resolvePaint(gradients[static_cast<size_t>(built->def)], built->def, path, n.style, stroke, scratch);
+    return &scratch;
+}
+
+// Fills or strokes `path` with a resolved gradient, at `alpha` on top of the
+// canvas's own globalAlpha. The stroke's width, caps and dash are already set.
+void paintGradient(Canvas& canvas, const GradPaint& p, const Path2D& path, float alpha, bool stroke, const char* rule) {
+    if (p.mode == GradHidden) return;
+    if (p.mode == GradSolid) {
+        const Color c = faded(p.solid, alpha);
+        if (stroke) { canvas.setStrokeStyle(c); canvas.stroke(path); }
+        else { canvas.setFillStyle(c); canvas.fill(path, rule); }
+        return;
+    }
+    const Color tint = canvas.colorTint();
+    if (!p.made.valid() || tint.r != p.madeTint.r || tint.g != p.madeTint.g || tint.b != p.madeTint.b || tint.a != p.madeTint.a) {
+        p.made = p.radial ? canvas.createRadialGradient(p.g[0], p.g[1], p.g[2], p.g[3], p.g[4], p.g[5])
+                          : canvas.createLinearGradient(p.g[0], p.g[1], p.g[2], p.g[3]);
+        p.madeTint = tint;
+        // setFillStyle(Color) washes a colour with the tint; a gradient is
+        // never washed by the canvas, so its stops are washed here instead.
+        const float keep = 1.f - tint.a / 255.f;
+        const auto wash = [&](std::uint8_t base, std::uint8_t add) {
+            return static_cast<std::uint8_t>(std::min(255.f, std::max(0.f, (base / 255.f * keep + add / 255.f) * 255.f)));
+        };
+        for (const auto& s : p.stops) {
+            Color c = s.second;
+            if (tint.a != 0) c = Color{wash(c.r, tint.r), wash(c.g, tint.g), wash(c.b, tint.b), c.a};
+            p.made.addColorStop(s.first, c);
+        }
+        if (!p.made.valid()) return;
+    }
+    const float before = canvas.globalAlpha();
+    if (alpha < 1) canvas.setGlobalAlpha(before * alpha);
+    if (stroke && p.mode == GradMapped) {
+        canvas.beginLayer();   // composited at the globalAlpha set above
+        canvas.setStrokeStyle(Color{0, 0, 0, 255});
+        canvas.stroke(path);
+        canvas.setGlobalCompositeOperation("source-in");
+        canvas.transform(p.toUser[0], p.toUser[1], p.toUser[2], p.toUser[3], p.toUser[4], p.toUser[5]);
+        canvas.setFillStyle(p.made);
+        canvas.fill(p.baked, "nonzero");
+        canvas.endLayer();
+    } else if (stroke) { canvas.setStrokeStyle(p.made); canvas.stroke(path); }
+    else if (p.mode == GradMapped) {
+        canvas.save();
+        canvas.transform(p.toUser[0], p.toUser[1], p.toUser[2], p.toUser[3], p.toUser[4], p.toUser[5]);
+        canvas.setFillStyle(p.made);
+        canvas.fill(p.baked, rule);
+        canvas.restore();
+    } else { canvas.setFillStyle(p.made); canvas.fill(path, rule); }
+    if (alpha < 1) canvas.setGlobalAlpha(before);
+}
+
+void drawNode(const Node& n, const std::vector<Clip>& clips, const std::vector<GradientDef>& gradients, Canvas& canvas, float time, float alpha) {
     Mat m = n.transform;
     bool transformed = n.transformed;
     float opacity = n.opacity;
@@ -1506,6 +2034,7 @@ void drawNode(const Node& n, const std::vector<Clip>& clips, Canvas& canvas, flo
         const Path2D* path = &n.path;
         Color fill = n.style.fill, stroke = n.style.stroke;
         float fillOpacity = n.style.fillOpacity, strokeOpacity = n.style.strokeOpacity, width = n.style.strokeWidth;
+        bool fillColorAnimated = false, strokeColorAnimated = false;   // an animated colour replaces a gradient
         if (n.dynamic) {
             float g[6] = {n.geom[0], n.geom[1], n.geom[2], n.geom[3], n.geom[4], n.geom[5]};
             for (const Anim& a : n.anims) {
@@ -1534,8 +2063,10 @@ void drawNode(const Node& n, const std::vector<Clip>& clips, Canvas& canvas, flo
                     path = &gShape;
                 } else path = &p0;
             } else if (a.target == TgtFill && !a.colors.empty()) {
+                fillColorAnimated = true;
                 fill = mixColor(a.colors[std::min<size_t>(key, a.colors.size()-1)], a.colors[std::min<size_t>(key+1, a.colors.size()-1)], u);
             } else if (a.target == TgtStroke && !a.colors.empty()) {
+                strokeColorAnimated = true;
                 stroke = mixColor(a.colors[std::min<size_t>(key, a.colors.size()-1)], a.colors[std::min<size_t>(key+1, a.colors.size()-1)], u);
             } else {
                 float v[1]; animValues(a, key, u, v);
@@ -1545,18 +2076,25 @@ void drawNode(const Node& n, const std::vector<Clip>& clips, Canvas& canvas, flo
             }
         }
         if (!path->empty()) {
+            const char* rule = n.style.fillEvenOdd ? "evenodd" : "nonzero";
             if (n.style.fillOn) {
-                canvas.setFillStyle(faded(fill, alpha*fillOpacity));
-                canvas.fill(*path, n.style.fillEvenOdd ? "evenodd" : "nonzero");
+                const GradPaint* gradient = fillColorAnimated ? nullptr : framePaint(n.fillPaint, gradients, *path, n, false);
+                if (gradient) paintGradient(canvas, *gradient, *path, alpha*fillOpacity, false, rule);
+                else {
+                    canvas.setFillStyle(faded(fill, alpha*fillOpacity));
+                    canvas.fill(*path, rule);
+                }
             }
             if (n.style.strokeOn && width > 0) {
-                canvas.setStrokeStyle(faded(stroke, alpha*strokeOpacity));
+                if (!n.strokePaint || strokeColorAnimated) canvas.setStrokeStyle(faded(stroke, alpha*strokeOpacity));
                 canvas.setLineWidth(width);
                 canvas.setLineCap(kCapName[n.style.cap]);
                 canvas.setLineJoin(kJoinName[n.style.join]);
                 canvas.setMiterLimit(n.style.miterLimit);
                 if (!n.style.dash.empty()) { canvas.setLineDash(n.style.dash); canvas.setLineDashOffset(n.style.dashOffset); }
-                canvas.stroke(*path);
+                const GradPaint* gradient = strokeColorAnimated ? nullptr : framePaint(n.strokePaint, gradients, *path, n, true);
+                if (gradient) paintGradient(canvas, *gradient, *path, alpha*strokeOpacity, true, rule);
+                else canvas.stroke(*path);
             }
         }
     }
@@ -1574,7 +2112,7 @@ void drawNode(const Node& n, const std::vector<Clip>& clips, Canvas& canvas, flo
                          n.image->id);
         if (n.imageSlice) canvas.restore();
     }
-    for (const Node& kid : n.kids) drawNode(kid, clips, canvas, time, alpha);
+    for (const Node& kid : n.kids) drawNode(kid, clips, gradients, canvas, time, alpha);
     if (scoped) canvas.restore();
 }
 
@@ -1615,7 +2153,7 @@ SvgDocument SvgDocument::fromString(const std::string& source) {
     }
 
     Scene scene;
-    Builder builder{scene.clips, document.warnings_, {}, {}, {}};
+    Builder builder{scene.clips, scene.gradients, document.warnings_};
     builder.collect(root, 0);
 
     if (const std::string* box = root.find("viewBox")) {
@@ -1633,6 +2171,8 @@ SvgDocument SvgDocument::fromString(const std::string& source) {
     if (document.width_ <= 0) document.width_ = document.hasViewBox_ ? document.viewW_ : 100.f;
     if (document.height_ <= 0) document.height_ = document.hasViewBox_ ? document.viewH_ : 100.f;
     if (!document.hasViewBox_) { document.viewX_ = document.viewY_ = 0; document.viewW_ = document.width_; document.viewH_ = document.height_; }
+    builder.viewW = document.viewW_;
+    builder.viewH = document.viewH_;
 
     if (const std::string* par = root.find("preserveAspectRatio")) {
         const std::string v = trim(*par);
@@ -1681,7 +2221,7 @@ bool SvgDocument::render(Canvas& canvas, float time) const {
     if (!scene_) return false;
     // Without a viewBox the document's own coordinates are already canvas
     // coordinates, which is what callers of the pre-viewBox library expect.
-    if (!hasViewBox_) { drawNode(scene_->root, scene_->clips, canvas, time, 1.f); return true; }
+    if (!hasViewBox_) { drawNode(scene_->root, scene_->clips, scene_->gradients, canvas, time, 1.f); return true; }
     return renderFitted(canvas, 0, 0, width_, height_, time);
 }
 
@@ -1705,7 +2245,7 @@ bool SvgDocument::renderFitted(Canvas& canvas, float x, float y, float width, fl
         canvas.clip(gViewportBox, "nonzero");
     }
     canvas.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
-    drawNode(scene_->root, scene_->clips, canvas, time, 1.f);
+    drawNode(scene_->root, scene_->clips, scene_->gradients, canvas, time, 1.f);
     canvas.restore();
     return true;
 }

@@ -1,6 +1,7 @@
 // Conformance scenes: the same C++ drawn by the native rasterizer and, built
 // with emscripten, by the browser's own canvas. Compared by tools/compare.py.
 #include "canvas.h"
+#include "svg.h"
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -252,6 +253,24 @@ std::vector<Scene> scenes() {
         Path2D q;
         q.addPath(p, {0.5f, 0, 0, 0.5f, 100, 0});
         c.setStrokeStyle(Color{0, 150, 0}); c.setLineWidth(2); c.stroke(q);
+    }});
+    v.push_back({"svggradient", [](Canvas& c) {
+        // Every way an SVG gradient reaches the canvas: linear in bounding-box
+        // units at an angle, a stretched radial fill (painted in gradient
+        // space) and stroke (through a layer), a repeat, and opacity.
+        static const SvgDocument doc = SvgDocument::fromString(R"svg(
+          <svg width="200" height="150" viewBox="0 0 200 150">
+            <defs>
+              <linearGradient id="lin" x2="1" y2="1"><stop offset="0" stop-color="#fd0"/><stop offset="1" stop-color="#06c"/></linearGradient>
+              <radialGradient id="rad" fx="0.35" fy="0.4"><stop offset="0" stop-color="#fff"/><stop offset="0.7" stop-color="#d20"/><stop offset="1" stop-color="#400"/></radialGradient>
+              <linearGradient id="rep" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="12" y2="6" spreadMethod="reflect"><stop offset="0" stop-color="#0a4"/><stop offset="1" stop-color="#eee"/></linearGradient>
+            </defs>
+            <rect x="8" y="8" width="88" height="56" fill="url(#lin)"/>
+            <ellipse cx="150" cy="38" rx="42" ry="28" fill="url(#rad)"/>
+            <rect x="12" y="84" width="80" height="50" fill="none" stroke="url(#rad)" stroke-width="10"/>
+            <circle cx="150" cy="108" r="34" fill="url(#rep)" opacity="0.8"/>
+          </svg>)svg");
+        doc.render(c);
     }});
     return v;
 }

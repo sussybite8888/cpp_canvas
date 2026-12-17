@@ -83,6 +83,128 @@ struct TouchPan {
 // The pointer's shape. `Text` is the I-beam a text field asks for.
 enum class CursorShape : std::uint8_t { Arrow = 0, Hand, Text, Count };
 
+// How a window behaves on the desktop, combined with |. See Window::setFlags.
+//
+// In a browser the page, not the program, owns the browser window: only
+// Fullscreen does anything there (the page goes fullscreen; the browser
+// allows it only shortly after a click or a key). The rest are kept and
+// reported, and otherwise ignored.
+enum class WindowFlags : std::uint32_t {
+    None = 0,
+    /// The user can drag the window's edges. On by default.
+    Resizable = 1u << 0,
+    /// No frame and no system title bar. Implied by TitleBar::Custom.
+    Borderless = 1u << 1,
+    /// Kept above every other window.
+    AlwaysOnTop = 1u << 2,
+    /// Covers its display (natively a borderless desktop-sized window, no
+    /// mode change).
+    Fullscreen = 1u << 3,
+    Maximized = 1u << 4,
+    Minimized = 1u << 5,
+};
+constexpr WindowFlags operator|(WindowFlags a, WindowFlags b) {
+    return static_cast<WindowFlags>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b));
+}
+constexpr WindowFlags operator&(WindowFlags a, WindowFlags b) {
+    return static_cast<WindowFlags>(static_cast<std::uint32_t>(a) & static_cast<std::uint32_t>(b));
+}
+constexpr WindowFlags operator~(WindowFlags a) {
+    return static_cast<WindowFlags>(~static_cast<std::uint32_t>(a));
+}
+inline WindowFlags& operator|=(WindowFlags& a, WindowFlags b) { return a = a | b; }
+inline WindowFlags& operator&=(WindowFlags& a, WindowFlags b) { return a = a & b; }
+/// Whether `set` has every bit of `flag` (and `flag` has at least one).
+constexpr bool hasFlag(WindowFlags set, WindowFlags flag) {
+    return flag != WindowFlags::None && (set & flag) == flag;
+}
+
+// Who draws the title bar. See Window::setTitleBar.
+enum class TitleBar : std::uint8_t {
+    /// The operating system's own, which looks different on every platform
+    /// and is not there at all in a browser.
+    System = 0,
+    /// One the window draws itself, the same on every platform and in a
+    /// browser: the title, and minimize / maximize / close buttons.
+    Custom,
+};
+
+// Whose title bar TitleBar::Custom imitates: the shape of its buttons, and
+// the height, colours, font and layout a TitleBarStyle starts from.
+enum class TitleBarLook : std::uint8_t {
+    /// The platform the program runs on: MacOS on macOS, Windows11 on
+    /// Windows, Kde under KDE Plasma and Gnome on other Linux desktops, and
+    /// Windows1 in a browser, whose page is one window that fills its tile.
+    /// A TitleBarStyle resolves it when it is made, so `look` is never Host
+    /// afterwards.
+    Host = 0,
+    /// After Windows 1.01, whose windows were tiled: a black-ruled blue bar,
+    /// the title white on black in the middle, the system box at the
+    /// left and white boxes for the buttons at the right, which invert while
+    /// pressed. Its zoom box (the page's fullscreen button in a browser) is
+    /// the original's; minimize and close boxes are added beside it in a
+    /// native window, which needs them. One palette: `dark` does nothing.
+    Windows1,
+    /// Flat square buttons flush with the right edge, thin glyphs, solid red
+    /// behind close under the pointer.
+    Windows10,
+    /// Windows10's layout with Windows 11's glyphs (a rounded maximize box)
+    /// and its darker red.
+    Windows11,
+    /// Red, yellow and green lights at the left, their glyphs shown while
+    /// the pointer is over them, grey while the window is in the background.
+    MacOS,
+    /// Adwaita: round grey buttons, a bold centred title, a taller bar.
+    Gnome,
+    /// Breeze: round buttons that light under the pointer, chevrons for
+    /// minimize and maximize, a red close.
+    Kde,
+};
+
+// The look of TitleBar::Custom. Lengths are in points (CSS pixels in a page),
+// so the bar is the same physical size on every display.
+//
+// Made from a look, which fills every field below with that look's own
+// values; the program then changes whichever it likes:
+//
+//     TitleBarStyle style;                         // the host's look
+//     TitleBarStyle mac(TitleBarLook::MacOS);      // macOS everywhere
+//     TitleBarStyle light(TitleBarLook::Host, false);
+//     light.background = Color{250, 250, 250, 255};
+//
+// Changing `look` afterwards changes only the buttons' shapes and where they
+// sit; the colours, height and the rest stay what they were.
+struct TitleBarStyle {
+    /// Also converts: window.setTitleBarStyle(TitleBarLook::Gnome).
+    TitleBarStyle(TitleBarLook look = TitleBarLook::Host, bool dark = true);
+
+    TitleBarLook look;
+    float height;
+    /// Fully transparent (alpha 0): the window draws no background at all,
+    /// and the caller paints the bar itself in its frame -- a tab strip, say.
+    Color background;
+    Color text;
+    /// Behind a button under the pointer, over `background`. Gnome also
+    /// draws it, fainter, behind every button at rest.
+    Color buttonHover;
+    /// Behind the close button under the pointer. MacOS ignores both hover
+    /// colours: its lights keep their own.
+    Color closeHover;
+    /// A CSS font-family list.
+    std::string fontFamily;
+    float fontSize;
+    /// A CSS font weight: 400 normal, 700 bold.
+    int fontWeight;
+    /// The icon and the title. Off for a caller that fills the bar itself.
+    bool showTitle = true;
+    /// The title centred across the bar; otherwise after the icon, on the
+    /// buttons' far side.
+    bool centerTitle;
+    /// Close, minimize, maximize at the left, as macOS has them; otherwise
+    /// minimize, maximize, close at the right.
+    bool buttonsOnLeft;
+};
+
 class Window {
 public:
     Window();
@@ -426,6 +548,82 @@ public:
     // flickering between the two.
     void setCursorShape(CursorShape shape);
     void loaderPaint();
+
+    // -- the window itself ---------------------------------------------------
+    //
+    // Every setter here may be called before open(), which then makes the
+    // window that way, or on an open window, which changes at once. Each
+    // survives setAccelerated()'s re-creation of the window.
+
+    /// The window's title: the title bar's text natively, the document's
+    /// <title> in a browser. open() sets it natively; in a browser the page's
+    /// own title stays until this is called.
+    void setTitle(const std::string& title);
+    const std::string& title() const;
+
+    /// The window's icon -- the taskbar / Dock / alt-tab icon natively, the
+    /// page's favicon in a browser. Tightly packed straight-alpha RGBA,
+    /// width * height * 4 bytes, copied. 32 x 32 or 64 x 64 suits every
+    /// platform. False if the pixels are unusable. (macOS has one icon per
+    /// application, not per window: this sets the Dock's.)
+    bool setIcon(const std::uint8_t* rgba, int width, int height);
+    /// The same, from a canvas's pixels (all of it, at its backing size).
+    bool setIcon(const Canvas& image);
+
+    /// Replaces the flags (see WindowFlags). Resizable is the default.
+    void setFlags(WindowFlags flags);
+    /// Turns one flag (or several) on or off, leaving the rest.
+    void setFlag(WindowFlags flag, bool on);
+    /// The flags as they are now: Fullscreen, Maximized and Minimized are read
+    /// back from the OS (or the page), since the user changes them too.
+    WindowFlags flags() const;
+
+    /// Swaps the system title bar for one the window draws (TitleBar::Custom),
+    /// identical on Windows, macOS, Linux and in a browser.
+    ///
+    /// The window goes borderless and the bar is drawn by present() OVER the
+    /// top titleBarHeight() design units of the frame -- an inset, like a
+    /// phone's notch, not a smaller canvas. A caller lays its content out
+    /// below that line (or draws a background under the bar, which is what
+    /// the bar's own colour sits on when it is translucent). Dragging the bar
+    /// moves the window, double-clicking it maximizes, and the window's edges
+    /// still resize it when it is Resizable. Clicks on the bar are the bar's:
+    /// they never reach mousePressed(). Hidden while Fullscreen.
+    ///
+    /// In a browser there is no window to move, minimize or close: the bar
+    /// shows the title and one button, which toggles fullscreen.
+    void setTitleBar(TitleBar bar);
+    TitleBar titleBar() const;
+    void setTitleBarStyle(const TitleBarStyle& style);
+    const TitleBarStyle& titleBarStyle() const;
+    /// How much of the top of the frame the custom title bar covers, in
+    /// design units. Zero with the system bar, while fullscreen, and before
+    /// open().
+    double titleBarHeight() const;
+
+    // -- filling the custom title bar ----------------------------------------
+    //
+    // The bar is the caller's to fill as much as the window's: tabs, a menu,
+    // a search field. The window keeps only its buttons. So that it covers
+    // nothing else, give the style a transparent background and showTitle =
+    // false, then draw the bar in the frame like the rest of it, inside
+    // titleBarArea(). Where the drawing is interactive, say so with
+    // setTitleBarRegions(), or a press there drags the window instead of
+    // reaching the caller.
+
+    /// The part of the bar that is not the window's buttons, in design units:
+    /// the whole bar height, between the buttons and the far edge. Empty
+    /// (all zero) whenever titleBarHeight() is zero.
+    WindowRect titleBarArea() const;
+
+    /// Where this frame drew interactive things into the bar, in design units
+    /// (the frame's own, before any viewLift). A press there is the caller's,
+    /// reported through mousePressed() like any other, and does not move the
+    /// window; the rest of the bar still drags it, and double-clicking that
+    /// rest still maximizes. The window's buttons stay the window's even
+    /// under a region. Published each frame, like setTouchScrollRegions: what
+    /// was published last is what the next press is judged by.
+    void setTitleBarRegions(std::vector<WindowRect> regions);
 
 private:
     struct Impl;

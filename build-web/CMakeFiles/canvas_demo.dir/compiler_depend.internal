@@ -4,6 +4,12 @@
 CMakeFiles/canvas_demo.dir/main.cpp.o
  /Users/darren/cpp_canvas/main.cpp
  /Users/darren/cpp_canvas/canvas.h
+ /Users/darren/cpp_canvas/canvas.h
+ /Users/darren/cpp_canvas/svg.h
+ /Users/darren/cpp_canvas/window.h
+ /Users/darren/cpp_canvas/demo/editor.h
+ /Users/darren/cpp_canvas/demo/playground.h
+ /Users/darren/cpp_canvas/demo/script.h
  /Users/darren/cpp_canvas/svg.h
  /Users/darren/cpp_canvas/window.h
  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/alloca.h
@@ -444,6 +450,7 @@ CMakeFiles/canvas_demo.dir/main.cpp.o
  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/unwrap_ref.h
  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/void_t.h
  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__undef_macros
+ /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/as_const.h
  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/auto_cast.h
  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/convert_to_integral.h
  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/declval.h
@@ -463,6 +470,7 @@ CMakeFiles/canvas_demo.dir/main.cpp.o
  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/piecewise_construct.h
  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/priority_tag.h
  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/private_constructor_tag.h
+ /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/rel_ops.h
  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/scope_guard.h
  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/swap.h
  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/try_key_extraction.h
@@ -506,6 +514,7 @@ CMakeFiles/canvas_demo.dir/main.cpp.o
  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/tuple
  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/typeinfo
  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/unordered_map
+ /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/utility
  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/vector
  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/version
  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/wchar.h

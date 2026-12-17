@@ -3,6 +3,12 @@
 
 CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
   /Users/darren/cpp_canvas/canvas.h \
+  /Users/darren/cpp_canvas/canvas.h \
+  /Users/darren/cpp_canvas/svg.h \
+  /Users/darren/cpp_canvas/window.h \
+  /Users/darren/cpp_canvas/demo/editor.h \
+  /Users/darren/cpp_canvas/demo/playground.h \
+  /Users/darren/cpp_canvas/demo/script.h \
   /Users/darren/cpp_canvas/svg.h \
   /Users/darren/cpp_canvas/window.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/alloca.h \
@@ -443,6 +449,7 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/unwrap_ref.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/void_t.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__undef_macros \
+  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/as_const.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/auto_cast.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/convert_to_integral.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/declval.h \
@@ -462,6 +469,7 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/piecewise_construct.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/priority_tag.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/private_constructor_tag.h \
+  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/rel_ops.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/scope_guard.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/swap.h \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/try_key_extraction.h \
@@ -505,6 +513,7 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/tuple \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/typeinfo \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/unordered_map \
+  /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/utility \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/vector \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/version \
   /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/wchar.h \
@@ -654,6 +663,8 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/scope_guard.h:
 
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/rel_ops.h:
+
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/pair.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/no_destroy.h:
@@ -742,11 +753,9 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/is_pointer.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__math/special_functions.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/is_null_pointer.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__new/launder.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/is_nothrow_constructible.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/is_nothrow_destructible.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/is_integral.h:
 
@@ -816,12 +825,6 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__new/placement_new_delete.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__log_hardening_failure:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__ranges/ref_view.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__new/nothrow_t.h:
-
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/extent.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__new/exceptions.h:
@@ -843,6 +846,8 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/simd_utils.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__memory/temporary_buffer.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/as_const.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__memory/temp_value.h:
 
@@ -1022,6 +1027,8 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/cstdlib:
 
+/Users/darren/cpp_canvas/demo/script.h:
+
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__fwd/sstream.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__fwd/ostream.h:
@@ -1060,7 +1067,19 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__fwd/array.h:
 
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/utility:
+
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__functional/reference_wrapper.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/alloca.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__concepts/movable.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__functional/pointer_to_binary_function.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__iterator/size.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__functional/perfect_forward.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__functional/not_fn.h:
 
@@ -1068,25 +1087,17 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__functional/invoke.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/is_constructible.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__ranges/data.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__concepts/primary_template.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__functional/identity.h:
-
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__functional/ranges_operations.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/is_generic_transparent_comparator.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/lower_bound.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/string_view:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/pop_heap.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/generate_n.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/is_generic_transparent_comparator.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/lower_bound.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/make_projected.h:
 
@@ -1192,6 +1203,10 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__configuration/pstl.h:
 
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__ranges/ref_view.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__log_hardening_failure:
+
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/equal.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__concepts/arithmetic.h:
@@ -1222,6 +1237,12 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__functional/function.h:
 
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/is_nothrow_constructible.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__math/special_functions.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__new/launder.h:
+
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__bit/countl.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__bit/blsr.h:
@@ -1243,8 +1264,6 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/unwrap_range.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__concepts/copyable.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/is_nothrow_destructible.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/unique.h:
 
@@ -1280,13 +1299,9 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__tuple/sfinae_helpers.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__functional/perfect_forward.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__cstddef/byte.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__iterator/size.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/is_volatile.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/sift_down.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/detected_or.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/enable_if.h:
 
@@ -1330,6 +1345,8 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/replace_if.h:
 
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__new/nothrow_t.h:
+
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/remove_copy_if.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/cwctype:
@@ -1344,6 +1361,8 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/is_assignable.h:
 
+/Users/darren/cpp_canvas/demo/playground.h:
+
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__iterator/concepts.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/count_if.h:
@@ -1354,17 +1373,19 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/prev_permutation.h:
 
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/is_constructible.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__ranges/data.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__functional/identity.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__concepts/primary_template.h:
+
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__ranges/enable_view.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__math/gamma.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/is_null_pointer.h:
-
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/partial_sort_copy.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__cstddef/byte.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/detected_or.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/find.h:
 
@@ -1398,11 +1419,11 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__concepts/predicate.h:
 
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/for_each.h:
+
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/replace_copy.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/find_end.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/for_each.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/for_each_n_segment.h:
 
@@ -1413,6 +1434,8 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__string/char_traits.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__iterator/incrementable_traits.h:
+
+/Users/darren/cpp_canvas/demo/editor.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__concepts/totally_ordered.h:
 
@@ -1458,17 +1481,9 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/iterator_operations.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/is_final.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/piecewise_construct.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/is_sorted.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__ranges/empty.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/unordered_map:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/merge.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/iter_swap.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/remove.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__ranges/as_rvalue_view.h:
 
@@ -1498,11 +1513,15 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/inplace_merge.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/piecewise_construct.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/remove.h:
-
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/comp_ref_type.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__ranges/empty.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/iter_swap.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/unordered_map:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/merge.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/is_allocator.h:
 
@@ -1566,10 +1585,6 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__iterator/ranges_iterator_traits.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__vector/comparison.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/fill.h:
-
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__iterator/readable_traits.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/clamp.h:
@@ -1578,25 +1593,25 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/any_of.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__math/copysign.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/bits/alltypes.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__compare/compare_three_way_result.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/comp.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/remove_if.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__ranges/concepts.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/math.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/try_key_extraction.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__concepts/constructible.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__configuration/hardening.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__vector/layout.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/is_volatile.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/all_of.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/sift_down.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__configuration/availability.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__memory/compressed_pair.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__functional/pointer_to_unary_function.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/is_final.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__assert:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/is_sorted.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__fwd/string_view.h:
 
@@ -1608,32 +1623,38 @@ CMakeFiles/canvas_demo.dir/main.cpp.o: /Users/darren/cpp_canvas/main.cpp \
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/bits/limits.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/bits/alltypes.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__vector/layout.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__concepts/movable.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/all_of.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__functional/pointer_to_binary_function.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__configuration/availability.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/alloca.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__functional/pointer_to_unary_function.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__assert:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__math/copysign.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__compare/compare_three_way_result.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/remove_if.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/math.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__concepts/constructible.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__functional/binary_negate.h:
+
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__concepts/referenceable.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/is_trivially_copyable.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__ranges/view_interface.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__concepts/referenceable.h:
-
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__type_traits/integral_constant.h:
 
 /opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/copy_n.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__ranges/concepts.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__vector/comparison.h:
 
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__utility/try_key_extraction.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__configuration/hardening.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__memory/compressed_pair.h:
-
-/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/comp.h:
+/opt/homebrew/Cellar/emscripten/7.0.1/libexec/cache/sysroot/include/c++/v1/__algorithm/fill.h:

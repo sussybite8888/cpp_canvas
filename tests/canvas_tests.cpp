@@ -1,6 +1,7 @@
 // Native tests: behaviour the browser has and the software backend must
 // match, and the guarantee culling makes -- the pixels never change.
 #include "canvas.h"
+#include "svg.h"
 
 #include <cmath>
 #include <cstdio>
@@ -214,6 +215,55 @@ void testGradient() {
     c.fillRect(0, 0, 100, 10);
     CHECK(at(c, 1, 5).r > 200 && at(c, 1, 5).g < 10);
 }
+void testSvgGradients() {
+    const auto draw = [](const std::string& svg, float t = 0, Color tint = Color{0, 0, 0, 0}) {
+        Canvas c = blank(100, 100);
+        c.setColorTint(tint);
+        SvgDocument::fromString(svg).render(c, t);
+        return c;
+    };
+    const std::string redBlue = R"svg(<linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>)svg";
+    {   // objectBoundingBox by default: the ramp spans the shape, not the canvas.
+        Canvas c = draw(R"svg(<svg width="100" height="100"><defs>)svg" + redBlue + R"svg(</defs><rect x="20" width="60" height="100" fill="url(#g)"/></svg>)svg");
+        CHECK(at(c, 21, 50).r > 240 && at(c, 21, 50).b < 15);
+        CHECK(at(c, 78, 50).b > 240 && at(c, 78, 50).r < 15);
+        CHECK(near(at(c, 50, 50).r, 128, 6) && near(at(c, 50, 50).b, 128, 6));
+        CHECK(at(c, 10, 50).g == 255);   // outside the rect, untouched
+    }
+    {   // A radial gradient on a non-square box is elliptical: equal at equal
+        // fractions of each half-axis.
+        Canvas c = draw(R"svg(<svg width="100" height="100"><defs><radialGradient id="r"><stop offset="0" stop-color="white"/><stop offset="1" stop-color="black"/></radialGradient></defs><rect x="0" y="25" width="100" height="50" fill="url(#r)"/></svg>)svg");
+        const Px h = at(c, 50 + 30, 50), v = at(c, 50, 50 + 15);
+        CHECK(near(h.r, v.r, 4));
+        CHECK(near(h.r, 102, 6));
+    }
+    {   // The bounding box follows animated geometry.
+        Canvas c = draw(R"svg(<svg width="100" height="100"><defs>)svg" + redBlue + R"svg(</defs><rect width="50" height="100" fill="url(#g)"><animate attributeName="width" from="50" to="100" dur="1s" fill="freeze"/></rect></svg>)svg", 2);
+        CHECK(near(at(c, 50, 50).r, 128, 8));
+        CHECK(at(c, 98, 50).b > 240);
+    }
+    {   // spreadMethod: repeat starts over past the end, where pad would stay.
+        Canvas c = draw(R"svg(<svg width="100" height="100"><defs><linearGradient id="g" x2="0.25" spreadMethod="repeat"><stop offset="0" stop-color="black"/><stop offset="1" stop-color="white"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/></svg>)svg");
+        CHECK(near(at(c, 30, 50).r, 51, 10));
+        CHECK(near(at(c, 80, 50).r, 51, 10));
+    }
+    {   // A missing reference uses the fallback colour; a gradient with one
+        // stop is that colour; userSpaceOnUse percentages are of the viewport.
+        Canvas c = draw(R"svg(<svg width="100" height="100"><defs><linearGradient id="one"><stop stop-color="#00f"/></linearGradient>
+            <linearGradient id="u" gradientUnits="userSpaceOnUse" x1="50%" x2="100%">)svg" + redBlue.substr(redBlue.find("<stop")) + R"svg(</defs>
+            <rect width="50" height="50" fill="url(#nope) lime"/><rect x="50" width="50" height="50" fill="url(#one)"/>
+            <rect y="50" width="100" height="50" fill="url(#u)"/></svg>)svg");
+        CHECK(at(c, 25, 25).g == 255 && at(c, 25, 25).r == 0);
+        CHECK(at(c, 75, 25).b == 255 && at(c, 75, 25).r == 0);
+        CHECK(at(c, 25, 75).r > 250 && at(c, 25, 75).b < 5);
+        CHECK(near(at(c, 75, 75).r, 128, 8));
+    }
+    {   // The canvas's colour tint washes gradients like flat colours.
+        Canvas c = draw(R"svg(<svg width="100" height="100"><defs>)svg" + redBlue + R"svg(</defs><rect width="100" height="100" fill="url(#g)"/></svg>)svg", 0, Color{255, 255, 255, 255});
+        CHECK(at(c, 2, 50).g == 255 && at(c, 98, 50).g == 255);
+    }
+    CHECK(!SvgDocument::fromString(R"svg(<svg><rect width="9" height="9" fill="url(#nope)"/></svg>)svg").warnings().empty());
+}
 void testCompositeAndShadowAndFilter() {
     Canvas c = blank();
     c.setGlobalCompositeOperation("destination-out");
@@ -289,6 +339,7 @@ int main() {
     testHitTests();
     testCssColours();
     testGradient();
+    testSvgGradients();
     testCompositeAndShadowAndFilter();
     testRotatedDrawCanvas();
     testLayers();

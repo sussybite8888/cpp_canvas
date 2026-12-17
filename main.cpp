@@ -2,11 +2,14 @@
 // OpenGL or the software rasterizer) and in a browser (WebGL2 or the page's
 // Canvas2D).
 //
-// Three scenes:
+// Four scenes:
 //   showcase   gradients, patterns, shadows, filters, layers, text, SVG
 //   commands   N items of one kind of drawing call (rects, circles, lines,
 //              paths, text, images, gradients, or a mix), all moving
 //   svg        N animated SVG documents (SMIL compiled to canvas calls)
+//   playground an editor: type canvas commands (JavaScript, by the browser's
+//              names) or an SVG document and see it drawn as you type
+//              (demo/playground.h)
 //
 // The panel at the top switches scene, item kind, count, GPU or not, and
 // culling, and shows fps, frame time and the ops the frame recorded. Keys:
@@ -14,8 +17,11 @@
 // Enter to type a count, Space pause, H hide the panel, X clear the error
 // banner.
 //
+// While the playground's editor has the keyboard those keys type instead;
+// Escape gives them back.
+//
 // Settings come from the URL in a browser (?scene=commands&kind=circles&
-// count=5000&canvas-gpu=0&cull=1) and are kept there as they change; natively
+// count=5000&canvas-gpu=0&cull=1, or ?scene=playground&mode=svg) and are kept there as they change; natively
 // from flags (--scene commands --kind circles --count 5000 --gpu 0 --cull 1).
 //
 //   ./canvas_demo              writes canvas-demo.ppm (the showcase)
@@ -24,6 +30,7 @@
 //                              frame times (with the scene flags above; --ui 1
 //                              keeps the panel, --shot out.ppm saves the last)
 #include "canvas.h"
+#include "demo/playground.h"
 #include "svg.h"
 #include "window.h"
 
@@ -79,9 +86,11 @@ std::map<std::string, std::string> parseQuery(const std::string& q) {
 // ===========================================================================
 // What can be drawn.
 // ===========================================================================
-enum class Scene { Showcase, Commands, Svg, Count };
-const char* const kSceneNames[] = {"showcase", "commands", "svg"};
-const char* const kSceneLabels[] = {"Showcase", "Canvas commands", "Animated SVG"};
+enum class Scene { Showcase, Commands, Svg, Playground, Count };
+const char* const kSceneNames[] = {"showcase", "commands", "svg", "playground"};
+const char* const kSceneLabels[] = {"Showcase", "Canvas commands", "Animated SVG", "Playground"};
+const char* const kModeNames[] = {"canvas", "svg"};
+const char* const kModeLabels[] = {"Canvas script", "SVG"};
 
 enum class Kind { Rects, Circles, Lines, Paths, Text, Images, Gradients, Mixed, Count };
 const char* const kKindNames[] = {"rects", "circles", "lines", "paths", "text", "images", "gradients", "mixed"};
@@ -465,11 +474,16 @@ struct Settings {
     bool cull = true;
     bool paused = false;
     bool panel = true;
+    playground::Mode mode = playground::Mode::Canvas;
 };
 
 struct App {
     Window window;
     Settings s;
+    // How much of the frame's top the custom title bar covers, this frame.
+    float barInset = 0;
+    // --tabs: the scenes are tabs in the custom title bar, drawn by the frame.
+    bool tabs = false;
     // The GPU switch waits for the start of the next frame: it replaces the
     // canvas, which this frame is still drawing on.
     int pendingGpu = -1;
@@ -477,6 +491,8 @@ struct App {
     double lastTime = 0;
     bool editing = false;
     std::string editText;
+    playground::Playground playground;
+    bool wasPlayground = false;
     // A hidden window's present() shows nothing, so it may skip the work:
     // the bench flushes the canvas itself so the drawing is really done.
     bool bench = false;
@@ -501,6 +517,7 @@ struct App {
         q += "&svgs=" + std::to_string(s.svgCount);
         q += std::string("&canvas-gpu=") + (s.gpu ? "1" : "0");
         q += std::string("&cull=") + (s.cull ? "1" : "0");
+        q += std::string("&mode=") + kModeNames[static_cast<int>(s.mode)];
         if (!s.panel) q += "&ui=0";
         return q;
     }
@@ -526,7 +543,10 @@ struct App {
         if (auto v = get("cull")) s.cull = *v != "0";
         if (auto v = get("ui")) s.panel = *v != "0";
         if (auto v = get("paused")) s.paused = *v != "0";
+        if (auto v = get("mode")) s.mode = *v == "svg" ? playground::Mode::Svg : playground::Mode::Canvas;
+        playground.setMode(s.mode);
     }
+    void setMode(playground::Mode m) { s.mode = m; playground.setMode(m); saveSettings(); }
 
     void setCount(int n) { count() = std::clamp(n, 0, maxCount()); saveSettings(); }
     void commitEdit() {
@@ -536,9 +556,12 @@ struct App {
 
     void handleKeys() {
         const Window& w = window;
+        // The playground's editor types every key; the hotkeys wait.
+        if (s.scene == Scene::Playground && playground.wantsKeyboard()) return;
+        const bool counted = s.scene == Scene::Commands || s.scene == Scene::Svg;
         // Digits type a count; Enter takes it, Escape drops it.
         for (char ch : w.typedText())
-            if (ch >= '0' && ch <= '9' && s.scene != Scene::Showcase) {
+            if (ch >= '0' && ch <= '9' && counted) {
                 if (!editing) { editing = true; editText.clear(); }
                 if (editText.size() < 6) editText += ch;
             }
@@ -554,8 +577,8 @@ struct App {
         if (w.keyPressed(Key::H)) { s.panel = !s.panel; saveSettings(); }
         if (w.keyPressed(Key::Space)) s.paused = !s.paused;
         if (w.keyPressed(Key::X)) canvasClearErrors();
-        if (w.keyTyped(Key::Up)) setCount(stepCount(count(), 1));
-        if (w.keyTyped(Key::Down)) setCount(stepCount(count(), -1));
+        if (w.keyTyped(Key::Up) && counted) setCount(stepCount(count(), 1));
+        if (w.keyTyped(Key::Down) && counted) setCount(stepCount(count(), -1));
         const int dir = w.keyTyped(Key::Right) ? 1 : w.keyTyped(Key::Left) ? -1 : 0;
         if (dir && s.scene == Scene::Commands) {
             const int n = static_cast<int>(Kind::Count);
@@ -578,11 +601,46 @@ struct App {
 #endif
     }
 
+    // The scenes as tabs in the custom title bar (--titlebar custom --tabs).
+    // The window draws only its buttons there; the strip, the tabs and which
+    // of them take clicks are the frame's.
+    void drawTabs(Canvas& c, float W, bool pressed) {
+        const WindowRect area = window.titleBarArea();
+        c.save();
+        c.setFillStyle(Color{2, 6, 23});
+        c.fillRect(0, area.y, W, area.h);
+        c.setFont("12px sans-serif");
+        c.setTextAlign("left");
+        c.setTextBaseline("middle");
+        std::vector<WindowRect> regions;
+        const float tabW = 150, gap = 2, top = area.y + 6, h = area.h - 6;
+        float x = area.x + 8;
+        const float mx = window.mouseX(), my = window.mouseY();
+        for (int i = 0; i < static_cast<int>(Scene::Count); ++i) {
+            // Room is kept at the end to drag the window by.
+            if (x + tabW > area.x + area.w - 48) break;
+            const WindowRect r{x, top, tabW, h};
+            const bool active = static_cast<int>(s.scene) == i;
+            const bool hover = window.pointerInside() && mx >= r.x && mx < r.x + r.w && my >= r.y && my < r.y + r.h;
+            if (active || hover) {
+                c.setFillStyle(active ? Color{15, 23, 42} : Color{30, 41, 59});
+                c.beginPath(); c.roundRect(r.x, r.y, r.w, r.h + 8, 8); c.fill();
+            }
+            c.setFillStyle(active ? Color{241, 245, 249} : Color{148, 163, 184});
+            c.fillText(kSceneLabels[i], r.x + 12, r.y + r.h / 2);
+            if (pressed && hover && !active) { commitEdit(); s.scene = static_cast<Scene>(i); saveSettings(); }
+            regions.push_back(r);
+            x += tabW + gap;
+        }
+        c.restore();
+        window.setTitleBarRegions(std::move(regions));
+    }
+
     // The panel: returns its bottom edge, in design units.
     float drawPanel(Canvas& c, float W, bool pressed) {
         Ui ui;
         bool onField = false;
-        const float left = 12, top = 10, panelRight = std::min(W - 12, 1240.f);
+        const float left = 12, top = barInset + 10, panelRight = std::min(W - 12, 1240.f);
         // The backdrop is sized from how tall the panel wrapped last frame.
         static float lastBottom = 120;
         c.setFillStyle(Color{2, 6, 23, 225});
@@ -597,7 +655,17 @@ struct App {
         if (ui.button(s.paused ? "Paused" : "Pause", s.paused)) s.paused = !s.paused;
         if (ui.button("Hide (H)")) { s.panel = false; saveSettings(); }
 
-        if (s.scene != Scene::Showcase) {
+        if (s.scene == Scene::Playground) {
+            ui.newline();
+            ui.label("Write:");
+            for (int i = 0; i < 2; ++i)
+                if (ui.button(kModeLabels[i], static_cast<int>(s.mode) == i)) setMode(static_cast<playground::Mode>(i));
+            ui.label("|");
+            ui.label("Examples:");
+            const auto& examples = playground.examples();
+            for (std::size_t i = 0; i < examples.size(); ++i)
+                if (ui.button(examples[i].name)) playground.loadExample(i);
+        } else if (s.scene != Scene::Showcase) {
             ui.newline();
             if (s.scene == Scene::Commands) {
                 ui.label("Draw:");
@@ -640,7 +708,9 @@ struct App {
         c.setFillStyle(Color{148, 163, 184});
         c.fillText(line, ui.x, ui.y + ui.rowH * 0.3f);
         c.setFont("11px sans-serif");
-        c.fillText("Keys: Tab scene, G GPU, C culling, Left/Right kind, Up/Down count, digits + Enter type a count, Space pause, H panel, X clear errors",
+        c.fillText(s.scene == Scene::Playground
+                       ? "Click the code to edit it (Esc leaves the editor). Outside it: Tab scene, G GPU, C culling, Space pause, H panel, X clear errors"
+                       : "Keys: Tab scene, G GPU, C culling, Left/Right kind, Up/Down count, digits + Enter type a count, Space pause, H panel, X clear errors",
                    ui.x, ui.y + ui.rowH * 0.3f + 16);
 
         // Sparkline, right-aligned on the stats rows.
@@ -691,6 +761,7 @@ struct App {
             saveSettings();
         }
         if (!window.pump()) return false;
+        window.setCursorShape(CursorShape::Arrow);   // the playground's editor asks for the I-beam
         handleKeys();
 
         const double now = window.timeSeconds();
@@ -708,7 +779,10 @@ struct App {
         c.setTransform(static_cast<float>(window.uiScale()), 0, 0, static_cast<float>(window.uiScale()), 0, 0);
         c.setFillStyle(Color{15, 23, 42});
         c.fillRect(0, 0, W, H);
-        const float top = s.panel ? (s.scene == Scene::Showcase ? 110.f : 150.f) : 0.f;
+        // Below the custom title bar (--titlebar custom), which present() draws
+        // over the top of the frame.
+        barInset = static_cast<float>(window.titleBarHeight());
+        const float top = barInset + (s.panel ? (s.scene == Scene::Showcase ? 110.f : 150.f) : 0.f);
         switch (s.scene) {
             case Scene::Showcase: {
                 // The 800 x 500 showcase, fitted below the panel.
@@ -726,16 +800,32 @@ struct App {
             }
             case Scene::Commands: drawCommands(c, s.kind, s.commandCount, t, 0, top, W, H - top); break;
             case Scene::Svg: drawSvgs(c, s.svg, s.svgCount, t, 8, top + 4, W - 16, H - top - 12); break;
+            case Scene::Playground: {
+                // Clear of the "(H: panel)" tab when the panel is hidden.
+                const float y = s.panel ? top + 4 : top + 32;
+                playground.frame(window, c, WindowRect{12, y, W - 24, H - y - 12}, t, now);
+                break;
+            }
             case Scene::Count: break;
         }
+        // Leaving the playground takes its text field and its list away from
+        // the window's touch and keyboard handling.
+        if (wasPlayground && s.scene != Scene::Playground) {
+            window.setSoftKeyboardRegions({});
+            window.setTouchScrollRegions({});
+            window.setClaimedShortcuts({});
+            window.dismissSoftKeyboard();
+        }
+        wasPlayground = s.scene == Scene::Playground;
         sceneOps = canvasOpsEmitted();
+        if (tabs && barInset > 0) drawTabs(c, W, pressed);
         if (s.panel) drawPanel(c, W, pressed);
         else {
             c.setFont("11px sans-serif"); c.setFillStyle(Color{148, 163, 184});
             char tiny[64]; std::snprintf(tiny, sizeof tiny, "%.0f fps  %.1f ms  (H: panel)", fps, frameMs);
-            c.setFillStyle(Color{2, 6, 23, 200}); c.fillRect(6, 6, 170, 20);
-            c.setFillStyle(Color{226, 232, 240}); c.fillText(tiny, 12, 20);
-            if (pressed && window.mouseX() < 176 && window.mouseY() < 26) { s.panel = true; saveSettings(); }
+            c.setFillStyle(Color{2, 6, 23, 200}); c.fillRect(6, barInset + 6, 170, 20);
+            c.setFillStyle(Color{226, 232, 240}); c.fillText(tiny, 12, barInset + 20);
+            if (pressed && window.mouseX() < 176 && window.mouseY() >= barInset && window.mouseY() < barInset + 26) { s.panel = true; saveSettings(); }
         }
         const double t1 = window.timeSeconds();
         window.present();
@@ -758,6 +848,63 @@ struct App {
     }
 };
 
+// The window's look from flags or the query: --titlebar custom (with --look,
+// --light, --buttons-left/--buttons-right), --borderless,
+// --on-top, --fullscreen, --maximized, --fixed (not resizable), and --tabs
+// (the scenes as tabs in the custom bar; returned). The icon is drawn here,
+// as a canvas.
+bool applyWindowOptions(Window& window, const std::map<std::string, std::string>& m) {
+    const auto on = [&](const char* key) { auto it = m.find(key); return it != m.end() && it->second != "0"; };
+    WindowFlags flags = WindowFlags::Resizable;
+    if (on("fixed")) flags = WindowFlags::None;
+    if (on("borderless")) flags |= WindowFlags::Borderless;
+    if (on("on-top")) flags |= WindowFlags::AlwaysOnTop;
+    if (on("fullscreen")) flags |= WindowFlags::Fullscreen;
+    if (on("maximized")) flags |= WindowFlags::Maximized;
+    window.setFlags(flags);
+    const auto bar = m.find("titlebar");
+    if (bar != m.end() && bar->second == "custom") {
+        window.setTitleBar(TitleBar::Custom);
+        // --look windows1|windows10|windows11|macos|gnome|kde; the host's otherwise.
+        TitleBarLook look = TitleBarLook::Host;
+        const auto lk = m.find("look");
+        if (lk != m.end()) {
+            if (lk->second == "windows1") look = TitleBarLook::Windows1;
+            else if (lk->second == "windows10") look = TitleBarLook::Windows10;
+            else if (lk->second == "windows11") look = TitleBarLook::Windows11;
+            else if (lk->second == "macos") look = TitleBarLook::MacOS;
+            else if (lk->second == "gnome") look = TitleBarLook::Gnome;
+            else if (lk->second == "kde") look = TitleBarLook::Kde;
+        }
+        TitleBarStyle style(look, !on("light"));
+        // The demo's navy, except on Windows 1.01, whose blue is the look.
+        if (!on("light") && style.look != TitleBarLook::Windows1) style.background = Color{2, 6, 23, 255};
+        if (on("title-left")) style.centerTitle = false;
+        if (on("buttons-left")) style.buttonsOnLeft = true;
+        if (on("buttons-right")) style.buttonsOnLeft = false;
+        if (on("tabs")) {
+            // The frame paints the strip and the tabs; the window, its buttons.
+            style.height = std::max(style.height, 38.f);
+            style.background = Color{0, 0, 0, 0};
+            style.showTitle = false;
+        }
+        window.setTitleBarStyle(style);
+    }
+    Canvas icon(64, 64);
+    icon.clearRect(0, 0, 64, 64);
+    CanvasGradient g = icon.createLinearGradient(0, 0, 64, 64);
+    g.addColorStop(0, Color{56, 189, 248});
+    g.addColorStop(1, Color{129, 140, 248});
+    icon.setFillStyle(g);
+    icon.beginPath(); icon.roundRect(2, 2, 60, 60, 14); icon.fill();
+    icon.setFillStyle(Color{15, 23, 42});
+    icon.beginPath(); icon.arc(32, 32, 15, 0, 6.2831853f); icon.fill();
+    icon.setFillStyle(Color{250, 204, 21});
+    icon.beginPath(); icon.arc(32, 32, 7, 0, 6.2831853f); icon.fill();
+    window.setIcon(icon);
+    return window.titleBar() == TitleBar::Custom && on("tabs");
+}
+
 std::map<std::string, std::string> flagSettings(int argc, char** argv) {
     std::map<std::string, std::string> m;
     for (int i = 1; i < argc; ++i) {
@@ -778,8 +925,10 @@ int main(int argc, char** argv) {
     (void)argc; (void)argv;
     static App app;
     char* q = demo_query();
-    app.load(parseQuery(q));
+    const auto query = parseQuery(q);
     std::free(q);
+    app.load(query);
+    app.tabs = applyWindowOptions(app.window, query);
     app.window.setDomGuard(true);
     if (!app.open(true)) return 1;
     // The loader open() painted is on screen only once the browser gets to
@@ -796,6 +945,7 @@ int main(int argc, char** argv) {
     if (flags.count("window")) {
         App app;
         app.load(flags);
+        app.tabs = applyWindowOptions(app.window, flags);
         if (!app.open(true)) return 1;
         while (app.frame()) app.window.frameDelay(60);
         return 0;
@@ -806,6 +956,7 @@ int main(int argc, char** argv) {
         app.load(flags);
         if (!flags.count("ui")) app.s.panel = false;
         app.bench = true;
+        app.tabs = applyWindowOptions(app.window, flags);
         if (!app.open(false)) return 1;
         const int frames = std::max(1, std::atoi(flags.at("bench").c_str()));
         std::vector<double> times;
@@ -821,6 +972,7 @@ int main(int argc, char** argv) {
         std::string what = "showcase";
         if (app.s.scene == Scene::Commands) what = std::string("commands: ") + kKindNames[static_cast<int>(app.s.kind)] + " x " + std::to_string(app.s.commandCount);
         if (app.s.scene == Scene::Svg) what = std::string("svg: ") + kSvgNames[static_cast<int>(app.s.svg)] + " x " + std::to_string(app.s.svgCount);
+        if (app.s.scene == Scene::Playground) what = std::string("playground: ") + kModeNames[static_cast<int>(app.s.mode)];
         std::printf("%s, %s, %d x %d px, culling %s: %d frames, mean %.2f ms, median %.2f, p95 %.2f, max %.2f, %lld ops/frame\n",
                     what.c_str(), app.backendName().c_str(), app.window.pixelWidth(), app.window.pixelHeight(), app.s.cull ? "on" : "off", static_cast<int>(times.size()),
                     sum / times.size(), times[times.size() / 2], times[times.size() * 95 / 100], times.back(),

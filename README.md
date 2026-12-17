@@ -37,15 +37,33 @@ emcmake cmake -S . -B build-web && cmake --build build-web
 python3 -m http.server -d build-web 8080   # then open /canvas_demo.html
 ```
 
-The demo has three scenes: a showcase of the API; *canvas commands*, which
+The demo has four scenes: a showcase of the API; *canvas commands*, which
 draws N moving items of one kind (rects, circles, lines, paths, text, images,
-gradients or a mix); and *animated SVG*, which draws N SMIL documents. Its
-panel switches the scene, the kind, the count (type a number, or use the
+gradients or a mix); *animated SVG*, which draws N SMIL documents; and the
+*playground*, an editor whose text is drawn as you type it. Its panel
+switches the scene, the kind, the count (type a number, or use the
 presets), the GPU (OpenGL or software natively, WebGL2 or Canvas 2D in a
 browser) and culling, live. It shows fps, frame time and the ops each frame
 recorded. In a browser the settings stay in the URL
 (`?scene=commands&kind=text&count=10000&canvas-gpu=0`). Natively they are
-flags (`--scene`, `--kind`, `--count`, `--svg`, `--svgs`, `--gpu`, `--cull`).
+flags (`--scene`, `--kind`, `--count`, `--svg`, `--svgs`, `--gpu`, `--cull`,
+`--mode`).
+
+The playground takes either of two things (`?scene=playground&mode=canvas`
+or `mode=svg`):
+
+- **Canvas script**: canvas commands in JavaScript, by the browser's names
+  (`ctx.fillStyle = "red"; ctx.arc(...)`, gradients, `new Path2D(d)`, text),
+  run every frame on a 640 x 480 canvas with `t` as the time in seconds and
+  `mouseX`/`mouseY` as the pointer. The language is a small JavaScript subset
+  (variables, functions and arrow functions, loops, template strings,
+  arrays, objects, `Math`, `console.log`), interpreted by
+  [demo/script.h](demo/script.h). Errors show with their line.
+- **SVG**: a document compiled by `SvgDocument`, animations running.
+
+Each has examples to start from. In a browser the text is kept in
+localStorage. Click the code to edit it; while the editor has the keyboard
+the demo's hotkeys type instead, and Escape gives them back.
 
 Skia build: `emcmake cmake -S . -B build-skia -DCPP_CANVAS_SKIA=ON
 -DCPP_CANVAS_SKIA_DIR=<rust-skia wasm32-unknown-emscripten 0.153.3 binaries>`.
@@ -282,6 +300,81 @@ The page falls back to a `<div>` over the canvas only when the canvas can show n
 - `canvasDrawErrors(canvas, scale)` paints the banner, for an app that presents a canvas without `Window`.
 - `canvasShowErrors(false)` keeps errors in the log only.
 
+## The window: title, icon, flags and title bar
+
+```cpp
+Window window;
+window.setIcon(iconCanvas);                       // or setIcon(rgba, w, h)
+window.setFlags(WindowFlags::Resizable | WindowFlags::AlwaysOnTop);
+window.setTitleBar(TitleBar::Custom);             // the same bar everywhere
+window.open(1280, 720, "My app", error);
+window.setTitle("My app - untitled");             // any time
+window.setFlag(WindowFlags::Fullscreen, true);    // any time
+```
+
+Each of these can be called before `open()`, which then makes the window
+that way, or on an open window, which changes at once. They all survive
+`setAccelerated()` making the window again.
+
+- `setTitle()` sets the title bar's text natively, and the document's
+  `<title>` in a browser.
+- `setIcon()` sets the taskbar, Dock and alt-tab icon natively (on macOS the
+  Dock icon is the app's). In a browser it sets the page's favicon, as a PNG
+  data URL on its `<link rel="icon">`.
+- `WindowFlags` are `Resizable` (the default), `Borderless`, `AlwaysOnTop`,
+  `Fullscreen` (natively a desktop-sized borderless window, with no mode
+  change), `Maximized` and `Minimized`. `flags()` reads the last three back
+  from the OS, because the user changes them too. In a browser only
+  `Fullscreen` does anything: the whole page goes fullscreen, and the browser
+  allows that only shortly after a click or a key press.
+- `TitleBar::Custom` replaces the system title bar with one the window draws
+  itself: the icon, the title, and minimize, maximize and close buttons. By
+  default it imitates the host's own bar: traffic lights on macOS, Windows 11
+  on Windows, Breeze under KDE Plasma and Adwaita on other Linux desktops
+  (from `XDG_CURRENT_DESKTOP`), and Windows 1.01's in a browser, whose
+  tiled windows suit a page that fills its tab: a black-ruled blue bar, the title
+  white on black, the system box at the left and the zoom box (fullscreen)
+  at the right. A `TitleBarStyle` made from a `TitleBarLook` (`Host`,
+  `Windows1`, `Windows10`, `Windows11`, `MacOS`, `Gnome`, `Kde`, dark or
+  light) starts from that
+  look's height, colours, font and layout, and the program changes any of
+  them: whether the title is centred, which side the buttons are on, and so
+  on. The window goes borderless.
+  Dragging the bar moves the window and double-clicking it maximizes. The
+  edges still resize a `Resizable` window, because the OS handles both
+  through SDL's hit test. The bar is drawn by `present()` *over* the top of
+  the frame, so it covers `titleBarHeight()` design units there; lay
+  content out below that. Clicks on the bar never reach `mousePressed()`. It
+  is hidden while fullscreen. In a browser there is no window to move,
+  minimize or close, so the bar's one button toggles fullscreen.
+
+The custom bar can be the app's to fill, for tabs, a menu or a search
+field. The window then keeps only its buttons:
+
+```cpp
+TitleBarStyle style;                    // or TitleBarStyle(TitleBarLook::MacOS)
+style.height = 38;
+style.background = Color{0, 0, 0, 0};   // transparent: the frame paints the bar
+style.showTitle = false;
+window.setTitleBarStyle(style);
+
+// each frame, after drawing the strip and the tabs in window.titleBarArea():
+window.setTitleBarRegions(tabRects);    // presses there are the app's
+```
+
+`titleBarArea()` is the part of the bar the buttons leave, in design units.
+`setTitleBarRegions()` publishes, each frame, where the app drew something
+interactive. A press there reaches `mousePressed()` and does not move the
+window. The rest of the bar still drags the window and double-click
+maximizes, and the window's buttons stay the window's.
+
+The demo takes these as flags (`--titlebar custom`, `--look
+windows1|windows10|windows11|macos|gnome|kde`, `--light`, `--tabs`,
+`--buttons-left`, `--buttons-right`, `--title-left`, `--borderless`, `--on-top`,
+`--fullscreen`, `--maximized`, `--fixed`) or as query parameters in a
+browser (`?titlebar=custom&tabs=1`). `--tabs` turns the demo's scenes into
+tabs in the bar.
+
 ## API beyond the original
 
 - **Styles**
@@ -327,7 +420,8 @@ The page falls back to a `<div>` over the canvas only when the canvas can show n
   `parseCssColor()`, and `pixelData()` (native: the pixels without a copy).
 - **Window:** a window with HiDPI support, a design-size coordinate space,
   touch with list-scroll gestures, the on-screen keyboard (web), clipboard,
-  cursor shapes, and an input guard. The same class works natively (SDL) and
+  cursor shapes, an input guard, and its title, icon, flags and a
+  cross-platform custom title bar (see above). The same class works natively (SDL) and
   in the browser.
 - **Web:** GPU-context loss recovery (`canvasCheckContexts()`) and remote
   images (`canvasRequestRemoteImage()`).

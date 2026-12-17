@@ -429,7 +429,196 @@ EM_JS(void, web_trust_watch, (int* bit), {
     addEventListener(type, watch, { capture: true, passive: true });
   }
 });
+// Window::setTitle. A <title> made here is handed to the DOM guard first, or
+// the guard would take it straight back out.
+EM_JS(void, web_set_title, (const char* text), {
+  const value = UTF8ToString(text);
+  let node = document.querySelector('title');
+  if (!node) {
+    node = document.createElement('title');
+    if (Module.cppDomOwn) Module.cppDomOwn(node);
+    document.head.appendChild(node);
+  }
+  node.textContent = value;
+});
+// Window::setIcon: the pixels become a PNG data URL on the page's icon link
+// (made, and handed to the DOM guard, if the page has none).
+EM_JS(void, web_set_icon, (const unsigned char* rgba, int width, int height), {
+  try {
+    const surface = document.createElement('canvas');
+    surface.width = width;
+    surface.height = height;
+    const context = surface.getContext('2d');
+    const image = context.createImageData(width, height);
+    image.data.set(HEAPU8.subarray(rgba, rgba + width * height * 4));
+    context.putImageData(image, 0, 0);
+    const links = document.querySelectorAll('link[rel~="icon"]');
+    let link = links[0];
+    for (let i = 1; i < links.length; ++i) links[i].remove();
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      if (Module.cppDomOwn) Module.cppDomOwn(link);
+      document.head.appendChild(link);
+    }
+    link.type = 'image/png';
+    link.removeAttribute('sizes');
+    link.href = surface.toDataURL('image/png');
+  } catch (e) {
+    console.warn('cpp_canvas: could not set the icon: ' + e);
+  }
+});
+// WindowFlags::Fullscreen on the page. The browser refuses it unless a click
+// or key came shortly before, which is why the refusal is swallowed.
+EM_JS(void, web_set_fullscreen, (int on), {
+  const d = document;
+  const current = d.fullscreenElement || d.webkitFullscreenElement;
+  const settle = (p) => { if (p && p.catch) p.catch(() => {}); };
+  try {
+    if (on && !current) {
+      const root = d.documentElement;
+      if (root.requestFullscreen) settle(root.requestFullscreen());
+      else if (root.webkitRequestFullscreen) root.webkitRequestFullscreen();
+    } else if (!on && current) {
+      if (d.exitFullscreen) settle(d.exitFullscreen());
+      else if (d.webkitExitFullscreen) d.webkitExitFullscreen();
+    }
+  } catch (e) {}
+});
+EM_JS(int, web_is_fullscreen, (), {
+  return (document.fullscreenElement || document.webkitFullscreenElement) ? 1 : 0;
+});
 #endif
+
+namespace {
+// TitleBar::Custom's buttons, in the order they are laid out at the right.
+enum class BarButton : int { None = -1, Minimize = 0, Maximize = 1, Close = 2 };
+
+// TitleBarLook::Host, for this build and this desktop.
+TitleBarLook hostLook() {
+#if defined(__EMSCRIPTEN__)
+  return TitleBarLook::Windows1;
+#elif defined(__APPLE__)
+  return TitleBarLook::MacOS;
+#elif defined(_WIN32)
+  return TitleBarLook::Windows11;
+#else
+  // XDG_CURRENT_DESKTOP is a colon-separated list ("ubuntu:GNOME"); Plasma
+  // says KDE. Everything else is closest to Adwaita, which GTK draws for
+  // most of them anyway.
+  const char* desktop = std::getenv("XDG_CURRENT_DESKTOP");
+  if (desktop && std::strstr(desktop, "KDE")) return TitleBarLook::Kde;
+  return TitleBarLook::Gnome;
+#endif
+}
+
+// Where a look's buttons sit, in points. Each is a `size`-wide shape (a
+// circle for the round looks) every `pitch` points, the first `margin` from
+// the bar's edge; what a press hits is the pitch-wide slot around it, the
+// bar's full height.
+struct BarMetrics {
+  bool round = false;
+  float size = 0, pitch = 0, margin = 0;
+};
+BarMetrics barMetrics(TitleBarLook look, float height) {
+  BarMetrics m;
+  switch (look) {
+    case TitleBarLook::MacOS:
+      m.round = true; m.size = 12; m.pitch = 20;
+      m.margin = std::max(8.f, (height - m.size) / 2);
+      break;
+    case TitleBarLook::Gnome:
+      m.round = true; m.size = 24; m.pitch = 30;
+      m.margin = std::max(4.f, std::min(11.f, (height - m.size) / 2));
+      break;
+    case TitleBarLook::Kde:
+      m.round = true; m.size = 18; m.pitch = 22;
+      m.margin = std::max(4.f, std::min(8.f, (height - m.size) / 2));
+      break;
+    case TitleBarLook::Windows1:
+      // Square boxes, each with the black rule before it, flush with the edge.
+      m.size = m.pitch = height * 14 / 16;
+      break;
+    default:
+      // Windows: 46 x 32 boxes flush with the edge.
+      m.size = m.pitch = height * 1.4375f;
+      break;
+  }
+  return m;
+}
+}  // namespace
+
+TitleBarStyle::TitleBarStyle(TitleBarLook lookIn, bool dark)
+    : look(lookIn == TitleBarLook::Host ? hostLook() : lookIn) {
+  const auto pick = [dark](Color d, Color l) { return dark ? d : l; };
+  fontWeight = 400;
+  centerTitle = true;
+  buttonsOnLeft = false;
+  switch (look) {
+    case TitleBarLook::Host:  // resolved above
+    case TitleBarLook::Windows10:
+      height = 32;
+      background = pick({32, 33, 36}, {255, 255, 255});
+      text = pick({232, 234, 237}, {0, 0, 0});
+      buttonHover = pick({255, 255, 255, 36}, {0, 0, 0, 26});
+      closeHover = {232, 17, 35};
+      fontFamily = "'Segoe UI', system-ui, sans-serif";
+      fontSize = 12;
+      centerTitle = false;
+      break;
+    case TitleBarLook::Windows1:
+      // The EGA palette: light blue, white, black.
+      height = 20;
+      background = {84, 84, 252};
+      text = {255, 255, 255};
+      buttonHover = {0, 0, 0, 0};
+      closeHover = {0, 0, 0, 0};
+      fontFamily = "Fixedsys, 'Fixedsys Excelsior', 'Lucida Console', Monaco, 'DejaVu Sans Mono', ui-monospace, monospace";
+      fontSize = 14;
+      fontWeight = 700;
+      break;
+    case TitleBarLook::Windows11:
+      height = 32;
+      background = pick({32, 32, 32}, {243, 243, 243});
+      text = pick({255, 255, 255}, {26, 26, 26});
+      buttonHover = pick({255, 255, 255, 15}, {0, 0, 0, 10});
+      closeHover = {196, 43, 28};
+      fontFamily = "'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif";
+      fontSize = 12;
+      centerTitle = false;
+      break;
+    case TitleBarLook::MacOS:
+      height = 28;
+      background = pick({54, 54, 54}, {236, 236, 236});
+      text = pick({223, 223, 223}, {77, 77, 77});
+      buttonHover = pick({255, 255, 255, 36}, {0, 0, 0, 26});
+      closeHover = buttonHover;
+      fontFamily = "-apple-system, BlinkMacSystemFont, system-ui, sans-serif";
+      fontSize = 13;
+      fontWeight = 600;
+      buttonsOnLeft = true;
+      break;
+    case TitleBarLook::Gnome:
+      height = 46;
+      background = pick({48, 48, 48}, {235, 235, 235});
+      text = pick({255, 255, 255}, {46, 46, 46});
+      buttonHover = pick({255, 255, 255, 38}, {0, 0, 0, 38});
+      closeHover = buttonHover;
+      fontFamily = "'Adwaita Sans', Cantarell, system-ui, sans-serif";
+      fontSize = 15;
+      fontWeight = 700;
+      break;
+    case TitleBarLook::Kde:
+      height = 30;
+      background = pick({42, 46, 50}, {222, 224, 226});
+      text = pick({252, 252, 252}, {35, 38, 41});
+      buttonHover = pick({252, 252, 252, 60}, {35, 38, 41, 45});
+      closeHover = {218, 68, 83};
+      fontFamily = "'Noto Sans', system-ui, sans-serif";
+      fontSize = 13;
+      break;
+  }
+}
 
 struct Window::Impl {
 #ifdef __EMSCRIPTEN__
@@ -570,6 +759,597 @@ struct Window::Impl {
   /// much further down the frame the caller drew.
   float lift() const { return static_cast<float>(viewLift); }
   bool shouldClose = false;
+
+  // -- the window itself: title, icon, flags, title bar ---------------------
+  // Kept here as well as in the OS, so a window made again by setAccelerated
+  // (or opened after they were set) comes back the same.
+  std::string title;
+  std::vector<std::uint8_t> iconRgba;
+  int iconWidth = 0, iconHeight = 0;
+  WindowFlags flags = WindowFlags::Resizable;
+  TitleBar titleBar = TitleBar::System;
+  TitleBarStyle barStyle;
+  // The bar button under the pointer, and the one a left press on the bar
+  // landed on (None for the bar's empty part).
+  BarButton barHover = BarButton::None;
+  BarButton barPressed = BarButton::None;
+  // Buttons whose press landed on the bar: their release is the bar's too, and
+  // they read as up to the caller until then.
+  std::array<bool, kButtonCount> barHeld{};
+  // See Window::setTitleBarRegions: the caller's interactive parts of the bar,
+  // in design units.
+  std::vector<WindowRect> barRegions;
+#ifndef __EMSCRIPTEN__
+  // Double-click on the bar's empty part, outside Windows (which does it
+  // itself): when, and where, the last press there was.
+  double barLastPress = -1;
+  int barLastX = 0, barLastY = 0;
+  bool barButtonWasDown = false;
+#endif
+
+  bool has(WindowFlags flag) const { return hasFlag(flags, flag); }
+  bool borderless() const { return has(WindowFlags::Borderless) || titleBar == TitleBar::Custom; }
+  bool liveFullscreen() const {
+#ifdef __EMSCRIPTEN__
+    return web_is_fullscreen() != 0;
+#else
+    return window && (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
+#endif
+  }
+  bool liveMaximized() const {
+#ifdef __EMSCRIPTEN__
+    return false;
+#else
+    return window && (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0;
+#endif
+  }
+  bool barShown() const { return titleBar == TitleBar::Custom && !liveFullscreen(); }
+  // Whether the window is the one taking input: the bar greys out, as the
+  // system's does, while it is not. A hidden window renders to a file, and
+  // there it is drawn active.
+  bool barActive() const {
+#ifdef __EMSCRIPTEN__
+    return true;
+#else
+    return hidden || !window || (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+#endif
+  }
+  BarMetrics barMetricsNow() const { return barMetrics(barStyle.look, barStyle.height); }
+  // A button's slot: what a press on it hits.
+  float barButtonWidth() const { return barMetricsNow().pitch; }
+  // How far the buttons reach in from their edge, in points.
+  float barButtonsExtent(int count) const {
+    if (count <= 0) return 0;
+    const BarMetrics m = barMetricsNow();
+    return m.margin + m.pitch * (count - 1) + m.size + (m.round ? m.margin / 2 : 0.f);
+  }
+
+  // The bar's buttons and the left edges of their slots, in points; each is
+  // barButtonWidth() wide and the bar's height tall. Returns how many.
+  int barButtons(std::array<std::pair<BarButton, float>, 3>& out) const {
+    std::array<BarButton, 3> order{};
+    int count = 0;
+#ifdef __EMSCRIPTEN__
+    // A page cannot be minimized or closed by its program; the one button
+    // takes it fullscreen.
+    order[count++] = BarButton::Maximize;
+#else
+    if (barStyle.buttonsOnLeft) {
+      order[count++] = BarButton::Close;
+      order[count++] = BarButton::Minimize;
+      if (has(WindowFlags::Resizable)) order[count++] = BarButton::Maximize;
+    } else {
+      order[count++] = BarButton::Minimize;
+      if (has(WindowFlags::Resizable)) order[count++] = BarButton::Maximize;
+      order[count++] = BarButton::Close;
+    }
+#endif
+    const BarMetrics m = barMetricsNow();
+    // The first shape's left edge, then its slot's, centred on it.
+    const float first = barStyle.buttonsOnLeft
+        ? m.margin
+        : static_cast<float>(pointWidth) - m.margin - m.pitch * (count - 1) - m.size;
+    const float start = first - (m.pitch - m.size) / 2;
+    for (int i = 0; i < count; ++i) out[i] = {order[i], start + m.pitch * i};
+    return count;
+  }
+  BarButton barButtonAt(double x, double y) const {
+    if (y < 0 || y >= barStyle.height || x < 0 || x >= pointWidth) return BarButton::None;
+    std::array<std::pair<BarButton, float>, 3> buttons{};
+    const int count = barButtons(buttons);
+    for (int i = 0; i < count; ++i) {
+      if (x >= buttons[i].second && x < buttons[i].second + barButtonWidth()) return buttons[i].first;
+    }
+    return BarButton::None;
+  }
+  bool onBar(double x, double y) const {
+    return barShown() && y >= 0 && y < barStyle.height && x >= 0 && x < pointWidth;
+  }
+  // Whether a point (in points, like the bar) is on one of the caller's
+  // regions. The regions are in the frame's design units, which the pointer
+  // reaches through the fit and the view lift.
+  bool onBarRegion(double x, double y) const {
+    for (const WindowRect& r : barRegions) {
+      const double x0 = r.x * fit, y0 = (r.y - viewLift) * fit;
+      if (x >= x0 && x < x0 + r.w * fit && y >= y0 && y < y0 + r.h * fit) return true;
+    }
+    return false;
+  }
+  // The bar's empty part: what drags the window and double-click maximizes.
+  bool onBarDragArea(double x, double y) const {
+    return onBar(x, y) && barButtonAt(x, y) == BarButton::None && !onBarRegion(x, y);
+  }
+  // A design-unit pointer position (with the view lift in it) in points.
+  double pointsX(float x) const { return x * fit; }
+  double pointsY(float y) const { return (y - lift()) * fit; }
+
+  void toggleMaximize() {
+#ifdef __EMSCRIPTEN__
+    web_set_fullscreen(web_is_fullscreen() ? 0 : 1);
+#else
+    if (!window || !has(WindowFlags::Resizable)) return;
+    if (liveMaximized()) SDL_RestoreWindow(window);
+    else SDL_MaximizeWindow(window);
+#endif
+  }
+  void barAction(BarButton button) {
+    switch (button) {
+      case BarButton::Minimize:
+#ifndef __EMSCRIPTEN__
+        if (window) SDL_MinimizeWindow(window);
+#endif
+        break;
+      case BarButton::Maximize: toggleMaximize(); break;
+      case BarButton::Close: shouldClose = true; break;
+      case BarButton::None: break;
+    }
+  }
+
+  // A press of `index` at (x, y) points: true when it is the bar's.
+  bool barPress(std::size_t index, double x, double y) {
+    if (!onBar(x, y)) return false;
+    // The caller's tab (or whatever it drew there): its press, not the bar's.
+    if (barButtonAt(x, y) == BarButton::None && onBarRegion(x, y)) return false;
+    barHeld[index] = true;
+    if (index == static_cast<std::size_t>(MouseButton::Left)) barPressed = barButtonAt(x, y);
+    return true;
+  }
+  // A release of `index` at (x, y) points: true when its press was the bar's.
+  bool barRelease(std::size_t index, double x, double y) {
+    if (!barHeld[index]) return false;
+    barHeld[index] = false;
+    if (index == static_cast<std::size_t>(MouseButton::Left)) {
+      const BarButton pressed = barPressed;
+      barPressed = BarButton::None;
+      if (pressed != BarButton::None && barButtonAt(x, y) == pressed) barAction(pressed);
+    }
+    return true;
+  }
+
+  // Which button the pointer is over right now, for the hover highlight.
+  BarButton hoveredBarButton() const {
+    if (!barShown()) return BarButton::None;
+#ifdef __EMSCRIPTEN__
+    if (!pointerInside || pointerIsTouch) return BarButton::None;
+    return barButtonAt(pointsX(mouseX), pointsY(mouseY));
+#else
+    // Asked of the OS rather than taken from the motion events: over the
+    // bar's draggable part the platform keeps the pointer for itself, and the
+    // move that left a button for it may never be reported.
+    if (!window || !(SDL_GetWindowFlags(window) & SDL_WINDOW_MOUSE_FOCUS)) return BarButton::None;
+    int gx = 0, gy = 0, wx = 0, wy = 0;
+    SDL_GetGlobalMouseState(&gx, &gy);
+    SDL_GetWindowPosition(window, &wx, &wy);
+    return barButtonAt(gx - wx, gy - wy);
+#endif
+  }
+
+  // TitleBar::Custom, over the top of the frame in canvas pixels.
+  void drawBar(Canvas& c) {
+    if (!barShown() || !(pointWidth > 0)) return;
+    const float s = static_cast<float>(pixelWidth / pointWidth);
+    const float h = barStyle.height * s;
+    const float w = static_cast<float>(c.pixelWidth());
+    const float bw = barButtonWidth() * s;
+    c.save();
+    c.resetTransform();
+    c.setGlobalAlpha(1);
+    c.setGlobalCompositeOperation("source-over");
+    c.setFilter("none");
+    c.setShadow("transparent", 0);
+    c.setLineDash({});
+    const TitleBarLook look = barStyle.look;
+    const bool active = barActive();
+    // Windows1 draws on a grid of whole pixels, `u` to its 16th of the bar.
+    const float u = std::max(1.f, std::floor(h / 16));
+    // Transparent: the caller painted the bar in its frame.
+    if (barStyle.background.a != 0) {
+      if (look == TitleBarLook::Windows1) {
+        // Black rules above and below; between them the background, or
+        // plain white in the background.
+        c.setFillStyle(Color{0, 0, 0});
+        c.fillRect(0, 0, w, h);
+        c.setFillStyle(active ? barStyle.background : Color{255, 255, 255});
+        c.fillRect(0, u, w, h - 2 * u);
+      } else {
+        c.setFillStyle(barStyle.background);
+        c.fillRect(0, 0, w, h);
+      }
+    }
+
+    std::array<std::pair<BarButton, float>, 3> buttons{};
+    const int count = barButtons(buttons);
+    const BarButton lit = barPressed != BarButton::None ? barPressed : barHover;
+    const BarMetrics m = barMetricsNow();
+#ifdef __EMSCRIPTEN__
+    const bool fullscreenButton = true;
+#else
+    const bool fullscreenButton = false;
+#endif
+    const auto scaled = [](Color c0, float k) {
+      c0.a = static_cast<std::uint8_t>(std::min(255.f, std::round(c0.a * k)));
+      return c0;
+    };
+    const auto disc = [&c](float x0, float y0, float r) {
+      c.beginPath();
+      c.arc(x0, y0, r, 0, 6.2831853f);
+      c.fill();
+    };
+    // Gnome draws heavier glyphs than the rest.
+    const float line = std::max(1.f, std::round((look == TitleBarLook::Gnome ? 1.5f : 1.f) * s));
+    c.setLineWidth(line);
+    c.setLineCap("butt");
+    c.setLineJoin("miter");
+    for (int i = 0; i < count; ++i) {
+      const BarButton b = buttons[i].first;
+      const float x = buttons[i].second * s;
+      const bool hot = b == lit;
+      const bool down = hot && barPressed == b;
+      // Glyphs on the pixel grid: a 1-pixel line is sharp only on a half pixel.
+      const float half = std::fmod(line, 2.f) != 0 ? 0.5f : 0.f;
+      const float cx = std::round(x + bw / 2) + half, cy = std::round(h / 2) + half;
+
+      if (look == TitleBarLook::Windows1) {
+        // A black rule, then a white box; pressed, the box goes black and its
+        // glyph white. Glyphs are blocks on the pixel grid.
+        const float x0 = std::round(x), x1 = std::round(x + bw);
+        const float bx = x0 + u, by = u, bwid = x1 - bx, bh = h - 2 * u;
+        c.setFillStyle(Color{0, 0, 0});
+        c.fillRect(x0, 0, u, h);
+        c.setFillStyle(down ? Color{0, 0, 0} : Color{255, 255, 255});
+        c.fillRect(bx, by, bwid, bh);
+        c.setFillStyle(down ? Color{255, 255, 255} : Color{0, 0, 0});
+        // The glyph's 13 x 14 cell, centred in the box.
+        const float gx = bx + std::floor((bwid - 13 * u) / 2), gy = by + std::floor((bh - 14 * u) / 2);
+        const auto block = [&](float cx0, float cy0, float cw, float ch) {
+          c.fillRect(gx + cx0 * u, gy + cy0 * u, cw * u, ch * u);
+        };
+        switch (b) {
+          case BarButton::Minimize:
+            block(3, 9, 7, 2);
+            break;
+          case BarButton::Maximize:
+            // The zoom box: a bar and a stem, as the original has it.
+            block(1, 6, 9, 2);
+            block(7, 8, 3, 6);
+            break;
+          case BarButton::Close:
+            for (int k = 0; k < 7; ++k) {
+              block(3 + k, 4 + k, 1, 1); block(4 + k, 4 + k, 1, 1);
+              block(9 - k, 4 + k, 1, 1); block(10 - k, 4 + k, 1, 1);
+            }
+            break;
+          case BarButton::None: break;
+        }
+        continue;
+      }
+
+      if (look == TitleBarLook::MacOS) {
+        // The lights: coloured while the window is active or the pointer is
+        // over any of them, grey otherwise; glyphs only under the pointer.
+        static const Color fills[3] = {{254, 188, 46}, {40, 200, 64}, {255, 95, 87}};
+        static const Color marks[3] = {{153, 87, 0}, {0, 101, 0}, {77, 0, 2}};
+        const bool groupHot = lit != BarButton::None;
+        const int k = static_cast<int>(b);
+        const bool dark = barStyle.background.r + barStyle.background.g + barStyle.background.b < 384;
+        Color fill = active || groupHot ? fills[k] : (dark ? Color{86, 86, 86} : Color{208, 208, 208});
+        if (down) fill = Color(fill.r * 3 / 4, fill.g * 3 / 4, fill.b * 3 / 4);
+        const float r = m.size * s / 2;
+        c.setFillStyle(fill);
+        disc(cx, cy, r);
+        if (!dark) {
+          c.setStrokeStyle(Color{0, 0, 0, 28});
+          c.beginPath();
+          c.arc(cx, cy, r - 0.5f * line, 0, 6.2831853f);
+          c.stroke();
+        }
+        if (!groupHot) continue;
+        c.setStrokeStyle(marks[k]);
+        c.setFillStyle(marks[k]);
+        const float g = r * 0.5f;
+        c.beginPath();
+        switch (b) {
+          case BarButton::Minimize:
+            c.moveTo(cx - g * 1.1f, cy); c.lineTo(cx + g * 1.1f, cy);
+            c.stroke();
+            break;
+          case BarButton::Maximize:
+            // Two corner triangles, pointing out.
+            c.moveTo(cx - g, cy - g); c.lineTo(cx + g * 0.2f, cy - g); c.lineTo(cx - g, cy + g * 0.2f);
+            c.closePath();
+            c.moveTo(cx + g, cy + g); c.lineTo(cx - g * 0.2f, cy + g); c.lineTo(cx + g, cy - g * 0.2f);
+            c.closePath();
+            c.fill();
+            break;
+          case BarButton::Close:
+            c.moveTo(cx - g * 0.8f, cy - g * 0.8f); c.lineTo(cx + g * 0.8f, cy + g * 0.8f);
+            c.moveTo(cx + g * 0.8f, cy - g * 0.8f); c.lineTo(cx - g * 0.8f, cy + g * 0.8f);
+            c.stroke();
+            break;
+          case BarButton::None: break;
+        }
+        continue;
+      }
+
+      const Color hover = b == BarButton::Close ? barStyle.closeHover : barStyle.buttonHover;
+      Color glyph = barStyle.text;
+      if (!m.round) {
+        // Windows: the slot lights.
+        if (hot) {
+          c.setFillStyle(down && b != BarButton::Close ? scaled(hover, 1.6f) : hover);
+          c.fillRect(x, 0, bw, h);
+          if (b == BarButton::Close) glyph = Color{255, 255, 255};
+        }
+      } else {
+        // Gnome's buttons are always there, faint; Kde's appear under the pointer.
+        Color fill{0, 0, 0, 0};
+        if (look == TitleBarLook::Gnome) fill = scaled(hover, hot ? (down ? 2.f : 1.f) : 2.f / 3.f);
+        else if (hot) fill = down ? scaled(hover, 1.5f) : hover;
+        if (fill.a != 0) {
+          c.setFillStyle(fill);
+          disc(cx, cy, m.size * s / 2);
+        }
+        if (look == TitleBarLook::Kde && hot && b == BarButton::Close) glyph = Color{255, 255, 255};
+      }
+      if (!active && !hot) glyph = scaled(glyph, 0.55f);
+      c.setStrokeStyle(glyph);
+
+      const float g = std::round((look == TitleBarLook::Gnome || look == TitleBarLook::Kde ? 4.f : 5.f) * s);
+      c.beginPath();
+      if (b == BarButton::Maximize && fullscreenButton) {
+        // The page's one button takes it fullscreen: four corners.
+        const float k = std::round(g * 0.6f);
+        c.moveTo(cx - g, cy - g + k); c.lineTo(cx - g, cy - g); c.lineTo(cx - g + k, cy - g);
+        c.moveTo(cx + g - k, cy - g); c.lineTo(cx + g, cy - g); c.lineTo(cx + g, cy - g + k);
+        c.moveTo(cx + g, cy + g - k); c.lineTo(cx + g, cy + g); c.lineTo(cx + g - k, cy + g);
+        c.moveTo(cx - g + k, cy + g); c.lineTo(cx - g, cy + g); c.lineTo(cx - g, cy + g - k);
+        c.stroke();
+        continue;
+      }
+      const bool restore = b == BarButton::Maximize && liveMaximized();
+      if (look == TitleBarLook::Kde) {
+        // Breeze: chevrons down and up, a diamond to restore.
+        const float v = std::round(2 * s);
+        switch (b) {
+          case BarButton::Minimize:
+            c.moveTo(cx - g, cy - v); c.lineTo(cx, cy + v); c.lineTo(cx + g, cy - v);
+            break;
+          case BarButton::Maximize:
+            if (restore) {
+              c.moveTo(cx, cy - g); c.lineTo(cx + g, cy); c.lineTo(cx, cy + g); c.lineTo(cx - g, cy);
+              c.closePath();
+            } else {
+              c.moveTo(cx - g, cy + v); c.lineTo(cx, cy - v); c.lineTo(cx + g, cy + v);
+            }
+            break;
+          case BarButton::Close: {
+            const float e = std::round(3.5f * s);
+            c.moveTo(cx - e, cy - e); c.lineTo(cx + e, cy + e);
+            c.moveTo(cx + e, cy - e); c.lineTo(cx - e, cy + e);
+            break;
+          }
+          case BarButton::None: break;
+        }
+        c.stroke();
+        continue;
+      }
+      // Windows and Gnome: a bar, a box (or two), a cross.
+      const float corner = look == TitleBarLook::Windows11 ? std::round(1.5f * s) : 0.f;
+      switch (b) {
+        case BarButton::Minimize: {
+          // Gnome's sits low, where the window goes.
+          const float y = look == TitleBarLook::Gnome ? cy + std::round(3 * s) : cy;
+          c.moveTo(cx - g, y); c.lineTo(cx + g, y);
+          break;
+        }
+        case BarButton::Maximize:
+          if (restore) {
+            // A box with another behind it.
+            const float d = std::round(2 * s);
+            if (corner > 0) {
+              c.roundRect(cx - g, cy - g + d, 2 * g - d, 2 * g - d, corner);
+              c.moveTo(cx - g + d, cy - g + d);
+              c.arcTo(cx - g + d, cy - g, cx + g, cy - g, corner);
+              c.arcTo(cx + g, cy - g, cx + g, cy + g - d, corner);
+              c.lineTo(cx + g, cy + g - d);
+            } else {
+              c.rect(cx - g, cy - g + d, 2 * g - d, 2 * g - d);
+              c.moveTo(cx - g + d, cy - g + d); c.lineTo(cx - g + d, cy - g);
+              c.lineTo(cx + g, cy - g); c.lineTo(cx + g, cy + g - d); c.lineTo(cx + g - d, cy + g - d);
+            }
+          } else if (corner > 0) {
+            c.roundRect(cx - g, cy - g, 2 * g, 2 * g, corner);
+          } else {
+            c.rect(cx - g, cy - g, 2 * g, 2 * g);
+          }
+          break;
+        case BarButton::Close:
+          c.moveTo(cx - g, cy - g); c.lineTo(cx + g, cy + g);
+          c.moveTo(cx + g, cy - g); c.lineTo(cx - g, cy + g);
+          break;
+        case BarButton::None: break;
+      }
+      c.stroke();
+    }
+
+    // The title, with the icon before it, between the buttons and the far
+    // edge, cut with an ellipsis when it does not fit.
+    const bool win1 = look == TitleBarLook::Windows1;
+    const float pad = (win1 ? 2 * u : 10 * s);
+    const float used = barButtonsExtent(count) * s;
+    float left = (barStyle.buttonsOnLeft ? used : 0.f) + pad;
+    float right = (barStyle.buttonsOnLeft ? w : w - used) - pad;
+    if (!barStyle.showTitle) { c.restore(); return; }
+    if (win1) {
+      // The system box, where later versions put the icon: white, three
+      // bars, a black rule after it. It opens no menu here.
+      const float side = barStyle.buttonsOnLeft ? w - std::round(h - 2 * u) : 0.f;
+      const float bwid = std::round(h - 3 * u);
+      const float bx = barStyle.buttonsOnLeft ? side + u : 0.f;
+      c.setFillStyle(Color{0, 0, 0});
+      c.fillRect(barStyle.buttonsOnLeft ? side : bwid, 0, u, h);
+      c.setFillStyle(Color{255, 255, 255});
+      c.fillRect(bx, u, bwid, h - 2 * u);
+      c.setFillStyle(Color{0, 0, 0});
+      const float gx = bx + std::floor((bwid - 9 * u) / 2);
+      const float gy = u + std::floor((h - 2 * u - 10 * u) / 2);
+      for (int k = 0; k < 3; ++k) c.fillRect(gx, gy + (2 + 4 * k) * u, 9 * u, 2 * u);
+      if (barStyle.buttonsOnLeft) right = side - pad;
+      else left = bwid + u + pad;
+    }
+    const bool icon = !iconRgba.empty() && !win1;
+    const float iconSize = std::round(std::min(16 * s, h - 4 * s));
+    const float iconGap = icon ? iconSize + 6 * s : 0.f;
+    c.setFont(std::to_string(barStyle.fontWeight) + " " + std::to_string(barStyle.fontSize * s) + "px " +
+              barStyle.fontFamily);
+    c.setTextAlign("left");
+    c.setTextBaseline("middle");
+    std::string text = title;
+    const float room = right - left - iconGap;
+    if (room > 0 && !text.empty() && c.measureText(text) > room) {
+      const std::string ellipsis = "\xE2\x80\xA6";
+      while (!text.empty() && c.measureText(text + ellipsis) > room) {
+        std::size_t at = text.size() - 1;
+        while (at > 0 && (static_cast<unsigned char>(text[at]) & 0xC0) == 0x80) --at;
+        text.erase(at);
+      }
+      text += ellipsis;
+    }
+    if (room <= 0) text.clear();
+    const float whole = iconGap + (text.empty() ? 0.f : c.measureText(text));
+    float x = left;
+    if (barStyle.centerTitle) x = std::max(left, std::min((w - whole) / 2, right - whole));
+    if (icon && right - left >= iconSize) {
+      c.setImageSmoothingEnabled(true);
+      c.drawImage(iconRgba.data(), iconWidth, iconHeight, std::round(x), std::round((h - iconSize) / 2),
+                  iconSize, iconSize);
+    }
+    if (!text.empty() && win1) {
+      // White on a black slab the bar's inner height, a little wider than
+      // the text; black on the white of a background window.
+      const float tw = c.measureText(text);
+      const float sx = std::round(x - 2 * u), sw = std::round(tw + 4 * u);
+      if (active) {
+        c.setFillStyle(Color{0, 0, 0});
+        c.fillRect(sx, u, sw, h - 2 * u);
+      }
+      c.setFillStyle(active ? barStyle.text : Color{0, 0, 0});
+      c.fillText(text, x, h / 2);
+    } else if (!text.empty()) {
+      c.setFillStyle(active ? barStyle.text : scaled(barStyle.text, 0.55f));
+      c.fillText(text, x + iconGap, h / 2);
+    }
+    c.restore();
+  }
+
+#ifndef __EMSCRIPTEN__
+  // SDL's hit test for a borderless window: the bar's empty part moves the
+  // window and its edges resize it, both handled by the OS so the drag is as
+  // smooth as a native frame's.
+  static SDL_HitTestResult hitTest(SDL_Window* win, const SDL_Point* p, void* data) {
+    const Impl* impl = static_cast<const Impl*>(data);
+    const Uint32 f = SDL_GetWindowFlags(win);
+    if (!(f & SDL_WINDOW_BORDERLESS) || (f & SDL_WINDOW_FULLSCREEN)) return SDL_HITTEST_NORMAL;
+    int w = 0, h = 0;
+    SDL_GetWindowSize(win, &w, &h);
+    if ((f & SDL_WINDOW_RESIZABLE) && !(f & SDL_WINDOW_MAXIMIZED)) {
+      constexpr int grip = 6;
+      const bool l = p->x < grip, r = p->x >= w - grip, t = p->y < grip, b = p->y >= h - grip;
+      if (t && l) return SDL_HITTEST_RESIZE_TOPLEFT;
+      if (t && r) return SDL_HITTEST_RESIZE_TOPRIGHT;
+      if (b && l) return SDL_HITTEST_RESIZE_BOTTOMLEFT;
+      if (b && r) return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
+      if (t) return SDL_HITTEST_RESIZE_TOP;
+      if (b) return SDL_HITTEST_RESIZE_BOTTOM;
+      if (l) return SDL_HITTEST_RESIZE_LEFT;
+      if (r) return SDL_HITTEST_RESIZE_RIGHT;
+    }
+    if (impl->titleBar == TitleBar::Custom && impl->onBarDragArea(p->x, p->y)) {
+      return SDL_HITTEST_DRAGGABLE;
+    }
+    return SDL_HITTEST_NORMAL;
+  }
+
+  // Pushes `flags` and the title bar to the window. `was` is what the window
+  // had, so only what changed is toggled: maximizing a window that already is
+  // would otherwise restore and re-maximize it.
+  void applyFlags(WindowFlags was) {
+    if (!window) return;
+    SDL_SetWindowResizable(window, has(WindowFlags::Resizable) ? SDL_TRUE : SDL_FALSE);
+    SDL_SetWindowBordered(window, borderless() ? SDL_FALSE : SDL_TRUE);
+#if SDL_VERSION_ATLEAST(2, 0, 16)
+    SDL_SetWindowAlwaysOnTop(window, has(WindowFlags::AlwaysOnTop) ? SDL_TRUE : SDL_FALSE);
+#endif
+    SDL_SetWindowHitTest(window, borderless() ? &Impl::hitTest : nullptr, this);
+    if (hidden) return;
+    const auto changed = [&](WindowFlags flag) { return hasFlag(was, flag) != has(flag); };
+    if (changed(WindowFlags::Fullscreen)) {
+      SDL_SetWindowFullscreen(window, has(WindowFlags::Fullscreen) ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+    }
+    if (changed(WindowFlags::Minimized)) {
+      if (has(WindowFlags::Minimized)) SDL_MinimizeWindow(window);
+      else SDL_RestoreWindow(window);
+    }
+    if (changed(WindowFlags::Maximized) || (changed(WindowFlags::Minimized) && has(WindowFlags::Maximized))) {
+      if (has(WindowFlags::Maximized)) SDL_MaximizeWindow(window);
+      else if (!has(WindowFlags::Minimized)) SDL_RestoreWindow(window);
+    }
+  }
+
+  void applyIcon() {
+    if (!window || iconRgba.empty()) return;
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormatFrom(
+        iconRgba.data(), iconWidth, iconHeight, 32, iconWidth * 4, SDL_PIXELFORMAT_RGBA32);
+    if (!surface) return;
+    SDL_SetWindowIcon(window, surface);
+    SDL_FreeSurface(surface);
+  }
+
+  // A press on the bar's empty part, seen as SDL's report that the platform
+  // took one (SDL_WINDOWEVENT_HIT_TEST): two within the double-click time
+  // maximize. Windows maximizes on its own and is left to it.
+  void barHitTestEvent() {
+#if !defined(_WIN32)
+    int gx = 0, gy = 0, wx = 0, wy = 0;
+    const bool down = (SDL_GetGlobalMouseState(&gx, &gy) & SDL_BUTTON_LMASK) != 0;
+    const bool pressed = down && !barButtonWasDown;
+    barButtonWasDown = down;
+    if (!pressed || titleBar != TitleBar::Custom) return;
+    SDL_GetWindowPosition(window, &wx, &wy);
+    const int x = gx - wx, y = gy - wy;
+    if (!onBarDragArea(x, y)) return;
+    const double now = nowSeconds();
+    if (barLastPress >= 0 && now - barLastPress < 0.5 && std::abs(x - barLastX) <= 4 && std::abs(y - barLastY) <= 4) {
+      barLastPress = -1;
+      toggleMaximize();
+      return;
+    }
+    barLastPress = now;
+    barLastX = x;
+    barLastY = y;
+#endif
+  }
+#endif
 
   std::array<bool, kKeyCount> down{}, pressed{}, released{}, typedKeys{};
   std::array<bool, kButtonCount> mouseHeld{}, mouseDownEdge{}, mouseUpEdge{};
@@ -1324,8 +2104,11 @@ bool Window::open(int width, int height, const std::string& title, std::string& 
   // width/height are the native window's opening size; in a page the element
   // is already laid out by CSS and its size is the answer. The title belongs
   // to the document, which the shell page owns, and so does whether it shows.
-  (void)width; (void)height; (void)title; (void)visible;
+  (void)width; (void)height; (void)visible;
   close();
+  // Kept for the custom title bar; the document's own title is left alone
+  // until setTitle() is called.
+  impl_->title = title;
 
   impl_->refreshGeometry();
   if (!impl_->canvas) {
@@ -1383,8 +2166,18 @@ bool Window::open(int width, int height, const std::string& title, std::string& 
   // stretches it, so every pixel drawn is a blurry pair of pixels shown. With
   // it the caller has to deal in three sizes -- see the header -- which is
   // what uiScale() and the design space are for.
-  const Uint32 windowFlags = (visible ? SDL_WINDOW_SHOWN : SDL_WINDOW_HIDDEN) |
-                              SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+  impl_->title = title;
+  Uint32 windowFlags = (visible ? SDL_WINDOW_SHOWN : SDL_WINDOW_HIDDEN) | SDL_WINDOW_ALLOW_HIGHDPI;
+  if (impl_->has(WindowFlags::Resizable)) windowFlags |= SDL_WINDOW_RESIZABLE;
+  if (impl_->borderless()) windowFlags |= SDL_WINDOW_BORDERLESS;
+  if (impl_->has(WindowFlags::AlwaysOnTop)) windowFlags |= SDL_WINDOW_ALWAYS_ON_TOP;
+  // A window nobody sees keeps the size it was asked for, so a run that only
+  // renders frames renders the frames it asked for.
+  if (visible) {
+    if (impl_->has(WindowFlags::Fullscreen)) windowFlags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+    if (impl_->has(WindowFlags::Maximized)) windowFlags |= SDL_WINDOW_MAXIMIZED;
+    if (impl_->has(WindowFlags::Minimized)) windowFlags |= SDL_WINDOW_MINIMIZED;
+  }
   // The GPU first (an OpenGL 3.3 core context the canvas draws with), the
   // renderer if that cannot be had.
   if (impl_->accelerated) {
@@ -1412,6 +2205,8 @@ bool Window::open(int width, int height, const std::string& title, std::string& 
     impl_->window = SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                      width, height, windowFlags);
   if (!impl_->window) { errorOut = SDL_GetError(); SDL_Quit(); return false; }
+  impl_->applyIcon();
+  if (impl_->borderless()) SDL_SetWindowHitTest(impl_->window, &Impl::hitTest, impl_.get());
 
   // The canvas is stretched to the drawable whenever renderScale() < 1, and
   // nearest -- SDL's default -- makes that stretch look like a mistake rather
@@ -1499,6 +2294,9 @@ void Window::close() {
   if (impl_->window) { SDL_DestroyWindow(impl_->window); impl_->window = nullptr; SDL_Quit(); }
 #endif
   impl_->canvas.reset();
+  impl_->barHeld.fill(false);
+  impl_->barPressed = BarButton::None;
+  impl_->barHover = BarButton::None;
   open_ = false;
 }
 
@@ -1513,6 +2311,16 @@ bool Window::pump() {
   // contact writes a mouse edge, and takePendingEvents ASSIGNS that array
   // rather than merging into it.
   impl_->drainTouches(impl_->nowSeconds());
+  // The custom title bar's presses and releases, which the caller never sees.
+  // After the touches, which mirror onto the same edges.
+  {
+    const double x = impl_->pointsX(impl_->mouseX), y = impl_->pointsY(impl_->mouseY);
+    for (std::size_t i = 0; i < kButtonCount; ++i) {
+      if (impl_->mouseDownEdge[i] && impl_->barPress(i, x, y)) impl_->mouseDownEdge[i] = false;
+      if (impl_->mouseUpEdge[i] && impl_->barRelease(i, x, y)) impl_->mouseUpEdge[i] = false;
+      if (impl_->barHeld[i]) impl_->mouseHeld[i] = false;
+    }
+  }
   // After that, so this frame's pointer positions are converted with the
   // geometry this frame will be drawn with, as the native path does too.
   impl_->refreshGeometry();
@@ -1529,6 +2337,10 @@ bool Window::pump() {
     switch (event.type) {
       case SDL_QUIT:
         impl_->shouldClose = true;
+        break;
+
+      case SDL_WINDOWEVENT:
+        if (event.window.event == SDL_WINDOWEVENT_HIT_TEST) impl_->barHitTestEvent();
         break;
 
       case SDL_KEYDOWN: {
@@ -1580,6 +2392,12 @@ bool Window::pump() {
         else if (event.button.button == SDL_BUTTON_RIGHT) index = static_cast<std::size_t>(MouseButton::Right);
         if (index < kButtonCount) {
           const bool downNow = event.type == SDL_MOUSEBUTTONDOWN;
+          // The custom title bar's own, never the caller's. Points, like the
+          // event: no lift applies to the bar, which is drawn over the frame.
+          if (downNow ? impl_->barPress(index, event.button.x, event.button.y)
+                      : impl_->barRelease(index, event.button.x, event.button.y)) {
+            break;
+          }
           impl_->mouseHeld[index] = downNow;
           (downNow ? impl_->mouseDownEdge : impl_->mouseUpEdge)[index] = true;
         }
@@ -1675,8 +2493,12 @@ void Window::setAccelerated(bool on) {
   int x = 0, y = 0, w = 0, h = 0;
   SDL_GetWindowPosition(impl_->window, &x, &y);
   SDL_GetWindowSize(impl_->window, &w, &h);
-  const std::string title = SDL_GetWindowTitle(impl_->window);
+  const std::string title = impl_->title;
   const bool visible = !impl_->hidden;
+  // Whatever the user did to the window since (maximized it, say) is what it
+  // comes back as.
+  impl_->flags = flags();
+  const bool placed = !impl_->has(WindowFlags::Fullscreen) && !impl_->has(WindowFlags::Maximized);
   const Uint64 now = SDL_GetPerformanceCounter();
   const Uint64 sinceStart = now - impl_->startCounter, sinceFrame = now - impl_->lastFrameCounter;
   std::string error;
@@ -1684,7 +2506,7 @@ void Window::setAccelerated(bool on) {
     canvasReportError("[window] could not reopen the window " + std::string(on ? "with" : "without") + " the GPU: " + error);
     return;
   }
-  SDL_SetWindowPosition(impl_->window, x, y);
+  if (placed) SDL_SetWindowPosition(impl_->window, x, y);
   const Uint64 after = SDL_GetPerformanceCounter();
   impl_->startCounter = after - sinceStart;
   impl_->lastFrameCounter = after - sinceFrame;
@@ -1722,6 +2544,10 @@ void Window::present() {
   if (!open_) return;
   // Rendering errors over the frame, in the canvas itself: the page's DOM
   // may not be the app's to draw on.
+  if (impl_->canvas) {
+    impl_->barHover = impl_->hoveredBarButton();
+    impl_->drawBar(*impl_->canvas);
+  }
   if (impl_->canvas && impl_->pointWidth > 0) canvasDrawErrors(*impl_->canvas, static_cast<float>(impl_->pixelWidth / impl_->pointWidth));
   // The frame's drawing calls have been accumulating in wasm memory; this is
   // where they become calls on the page's 2D context. Nothing below this line
@@ -1741,6 +2567,9 @@ void Window::present() {
   // should reach the OS.
   impl_->applyCursor();
   if (!impl_->canvas) return;
+  // The custom title bar over the top of the frame, under any errors.
+  impl_->barHover = impl_->hidden ? BarButton::None : impl_->hoveredBarButton();
+  impl_->drawBar(*impl_->canvas);
   // Rendering errors over the frame, in the canvas itself (see canvasDrawErrors).
   if (!impl_->hidden && impl_->pointWidth > 0) canvasDrawErrors(*impl_->canvas, static_cast<float>(impl_->pixelWidth / impl_->pointWidth));
   if (impl_->gl) {
@@ -1986,6 +2815,114 @@ void Window::setCursorVisible(bool visible) {
 
 void Window::setCursorShape(CursorShape shape) {
   if (shape < CursorShape::Count) impl_->cursorRequested = shape;
+}
+
+// -- the window itself ---------------------------------------------------------
+
+void Window::setTitle(const std::string& title) {
+  impl_->title = title;
+#ifdef __EMSCRIPTEN__
+  web_set_title(title.c_str());
+#else
+  if (impl_->window) SDL_SetWindowTitle(impl_->window, title.c_str());
+#endif
+}
+const std::string& Window::title() const { return impl_->title; }
+
+bool Window::setIcon(const std::uint8_t* rgba, int width, int height) {
+  // 4096 on a side is far past any icon and keeps the byte count in an int.
+  if (!rgba || width <= 0 || height <= 0 || width > 4096 || height > 4096) return false;
+  impl_->iconRgba.assign(rgba, rgba + static_cast<std::size_t>(width) * height * 4);
+  impl_->iconWidth = width;
+  impl_->iconHeight = height;
+#ifdef __EMSCRIPTEN__
+  web_set_icon(impl_->iconRgba.data(), width, height);
+#else
+  impl_->applyIcon();
+#endif
+  return true;
+}
+bool Window::setIcon(const Canvas& image) {
+  const int w = image.pixelWidth(), h = image.pixelHeight();
+  if (w <= 0 || h <= 0) return false;
+  const std::vector<std::uint8_t> rgba = image.getImageData(0, 0, w, h);
+  if (rgba.size() != static_cast<std::size_t>(w) * h * 4) return false;
+  return setIcon(rgba.data(), w, h);
+}
+
+void Window::setFlags(WindowFlags flags) {
+  const WindowFlags was = this->flags();
+  impl_->flags = flags;
+#ifdef __EMSCRIPTEN__
+  if (hasFlag(was, WindowFlags::Fullscreen) != hasFlag(flags, WindowFlags::Fullscreen)) {
+    web_set_fullscreen(hasFlag(flags, WindowFlags::Fullscreen) ? 1 : 0);
+  }
+#else
+  impl_->applyFlags(was);
+#endif
+}
+void Window::setFlag(WindowFlags flag, bool on) {
+  const WindowFlags now = flags();
+  setFlags(on ? (now | flag) : (now & ~flag));
+}
+WindowFlags Window::flags() const {
+  WindowFlags f = impl_->flags;
+#ifdef __EMSCRIPTEN__
+  if (open_) {
+    f &= ~WindowFlags::Fullscreen;
+    if (web_is_fullscreen()) f |= WindowFlags::Fullscreen;
+  }
+#else
+  // A hidden window never took the shown-only flags, so it reports what was
+  // asked for.
+  if (impl_->window && !impl_->hidden) {
+    const Uint32 live = SDL_GetWindowFlags(impl_->window);
+    f &= ~(WindowFlags::Fullscreen | WindowFlags::Maximized | WindowFlags::Minimized);
+    if (live & SDL_WINDOW_FULLSCREEN) f |= WindowFlags::Fullscreen;
+    if (live & SDL_WINDOW_MAXIMIZED) f |= WindowFlags::Maximized;
+    if (live & SDL_WINDOW_MINIMIZED) f |= WindowFlags::Minimized;
+  }
+#endif
+  return f;
+}
+
+void Window::setTitleBar(TitleBar bar) {
+  if (bar == impl_->titleBar) return;
+  const WindowFlags was = flags();
+  impl_->titleBar = bar;
+  impl_->barHeld.fill(false);
+  impl_->barPressed = BarButton::None;
+#ifndef __EMSCRIPTEN__
+  impl_->applyFlags(was);
+#else
+  (void)was;
+#endif
+}
+TitleBar Window::titleBar() const { return impl_->titleBar; }
+void Window::setTitleBarStyle(const TitleBarStyle& style) {
+  impl_->barStyle = style;
+  if (impl_->barStyle.look == TitleBarLook::Host) impl_->barStyle.look = hostLook();
+  if (!(impl_->barStyle.height > 0)) impl_->barStyle.height = 1;
+}
+const TitleBarStyle& Window::titleBarStyle() const { return impl_->barStyle; }
+WindowRect Window::titleBarArea() const {
+  if (titleBarHeight() <= 0) return WindowRect{};
+  std::array<std::pair<BarButton, float>, 3> buttons{};
+  const double used = impl_->barButtonsExtent(impl_->barButtons(buttons));
+  const double toDesign = 1.0 / impl_->fit;
+  WindowRect area;
+  area.x = static_cast<float>((impl_->barStyle.buttonsOnLeft ? used : 0.0) * toDesign);
+  area.y = static_cast<float>(impl_->viewLift);
+  area.w = static_cast<float>(std::max(0.0, impl_->pointWidth - used) * toDesign);
+  area.h = static_cast<float>(impl_->barStyle.height * toDesign);
+  return area;
+}
+void Window::setTitleBarRegions(std::vector<WindowRect> regions) {
+  impl_->barRegions = std::move(regions);
+}
+double Window::titleBarHeight() const {
+  if (!open_ || !impl_->barShown() || !(impl_->fit > 0)) return 0;
+  return impl_->barStyle.height / impl_->fit;
 }
 
 // ---------------------------------------------------------------------------

@@ -2020,6 +2020,10 @@ struct GpuSurface {
             g.PixelStorei(gl::UNPACK_ALIGNMENT, 4);
             g.TexSubImage2D(gl::TEXTURE_2D, 0, 0, 0, kInstPerRow * 6, rows, gl::RGBA_INTEGER, gl::UNSIGNED_INT, instUpload.data());
         }
+        // Every sampler a program declares needs a texture, sampled or not
+        // (macOS: "unit N ... is unloadable"); without an atlas, the glyph one.
+        g.ActiveTexture(gl::TEXTURE0 + 8);
+        g.BindTexture(gl::TEXTURE_2D, coverageAtlas ? coverageAtlas : glyphAtlas.tex);
         if (!opaque.empty()) {
             g.Disable(gl::BLEND);
             g.Uniform1i(uBase[0], 0);
@@ -2060,7 +2064,6 @@ struct GpuSurface {
         };
         gl::GLuint boundImage = 0;
         int boundBlend = -1;
-        if (coverageAtlas) { g.ActiveTexture(gl::TEXTURE0 + 8); g.BindTexture(gl::TEXTURE_2D, coverageAtlas); }
         g.BindSampler(2, linearSampler);
         g.ActiveTexture(gl::TEXTURE0 + 2);
         for (const Batch& b : batches) {
