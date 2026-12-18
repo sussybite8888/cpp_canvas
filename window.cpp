@@ -829,11 +829,6 @@ struct Window::Impl {
   int barButtons(std::array<std::pair<BarButton, float>, 3>& out) const {
     std::array<BarButton, 3> order{};
     int count = 0;
-#ifdef __EMSCRIPTEN__
-    // A page cannot be minimized or closed by its program; the one button
-    // takes it fullscreen.
-    order[count++] = BarButton::Maximize;
-#else
     if (barStyle.buttonsOnLeft) {
       order[count++] = BarButton::Close;
       order[count++] = BarButton::Minimize;
@@ -843,7 +838,6 @@ struct Window::Impl {
       if (has(WindowFlags::Resizable)) order[count++] = BarButton::Maximize;
       order[count++] = BarButton::Close;
     }
-#endif
     const BarMetrics m = barMetricsNow();
     // The first shape's left edge, then its slot's, centred on it.
     const float first = barStyle.buttonsOnLeft
@@ -897,10 +891,17 @@ struct Window::Impl {
       case BarButton::Minimize:
 #ifndef __EMSCRIPTEN__
         if (window) SDL_MinimizeWindow(window);
+#else
+        EM_ASM({alert('Function unsupported');});
 #endif
         break;
       case BarButton::Maximize: toggleMaximize(); break;
-      case BarButton::Close: shouldClose = true; break;
+      case BarButton::Close: 
+      #ifdef __EMSCRIPTEN__
+        EM_ASM({window.close();});
+      #endif
+      shouldClose = true;
+      break;
       case BarButton::None: break;
     }
   }
