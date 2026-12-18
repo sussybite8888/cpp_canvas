@@ -140,9 +140,10 @@ struct GpuTexPath {
     int n = 0;                 // its points
     bool open = false;
     bool anyOpen = false;      // a subpath ended without closePath
+    bool spurs = false;        // a finished subpath runs out from its start and back (spurAt)
     float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
     float fx = 0, fy = 0;      // the open subpath's first point
-    void reset() { len = 0; open = false; anyOpen = false; x0 = y0 = 1e30f; x1 = y1 = -1e30f; }
+    void reset() { len = 0; open = false; anyOpen = false; spurs = false; x0 = y0 = 1e30f; x1 = y1 = -1e30f; }
     __attribute__((noinline)) void enlarge(std::size_t k) { buf.resize(std::max(buf.size() * 2, len + k + 1024)); }
     __attribute__((always_inline)) float* grow(std::size_t k) {
         if (len + k > buf.size()) enlarge(k);
@@ -172,6 +173,38 @@ struct GpuTexPath {
         if (n < 2) { len = hdr; return; }
         header(closed);
         if (!closed) anyOpen = true;
+        if (spurAt(hdr, n)) spurs = true;
+    }
+    // Whether the subpath at `h` (`k` points) ends where its second point is:
+    // filled (closed, or closed by the fill) it runs back over the line it
+    // began with (rect() then a reversed arc: a hole). That line out and in
+    // again covers nothing, but a coverage taken by distance to the nearest
+    // edge draws it as a hairline.
+    bool spurAt(std::size_t h, int k) const {
+        const float* p = buf.data() + h + 2;
+        return k >= 3 && p[2 * (k - 1)] == p[2] && p[2 * (k - 1) + 1] == p[3];
+    }
+    bool anySpurs() const { return spurs || (open && spurAt(hdr, n)); }
+    // This path for a fill or a clip: each such subpath without its first
+    // point, the line out to the rest and back gone with it. (Not for a
+    // stroke, which draws that line.)
+    void withoutSpurs(GpuTexPath& out) {
+        const std::size_t end = drawable();
+        out.reset();
+        out.grow(end);
+        std::size_t o = 0;
+        for (std::size_t i = 0; i < end;) {
+            const int k = static_cast<int>(buf[i]);
+            const float* p = buf.data() + i + 2;
+            const int skip = spurAt(i, k) ? 1 : 0;
+            out.buf[o] = static_cast<float>(k - skip); out.buf[o + 1] = buf[i + 1];
+            std::copy(p + 2 * skip, p + 2 * k, out.buf.begin() + static_cast<std::ptrdiff_t>(o + 2));
+            o += 2 + 2 * static_cast<std::size_t>(k - skip);
+            i += 2 + 2 * static_cast<std::size_t>(k);
+        }
+        out.len = o;
+        out.anyOpen = anyOpen || open;
+        out.x0 = x0; out.y0 = y0; out.x1 = x1; out.y1 = y1;
     }
     // The floats a draw takes: the open subpath with its header as it stands.
     std::size_t drawable() {

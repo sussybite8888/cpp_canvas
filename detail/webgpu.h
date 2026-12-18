@@ -658,12 +658,22 @@ struct WebGpu {
     // Ellipse space -> device, all at once.
     const float ax = m[0] * cr + m[2] * sr, ay = m[1] * cr + m[3] * sr, bx = m[2] * cr - m[0] * sr, by = m[3] * cr - m[1] * sr;
     float ox, oy; apply(x, y, ox, oy);
+    float firstX = 0, firstY = 0;
     for (int i = 0; i <= n; ++i) {
-      if (full && i == n) break;
+      if (full && i == n) {
+        // A whole turn ends where it began. Its own subpath closes there
+        // below; one that carries on from a point before it (rect then a
+        // reversed arc: a hole) must reach it, or the edge closing the
+        // subpath leaves from a step short and the lines into and out of
+        // the arc enclose a wedge.
+        if (!starts) lineToDevice(firstX, firstY);
+        break;
+      }
       float ux, uy;
       if (i == n) { ux = std::cos(a0 + sweep) * rx; uy = std::sin(a0 + sweep) * ry; }
       else { ux = static_cast<float>(c) * rx; uy = static_cast<float>(s) * ry; }
       const float X = ox + ax * ux + bx * uy, Y = oy + ay * ux + by * uy;
+      if (i == 0) { firstX = X; firstY = Y; }
       if (i == 0 && !hasCurrent) moveToDevice(X, Y);
       else lineToDevice(X, Y);
       const double c2 = c * cs - s * sn;
@@ -721,7 +731,18 @@ struct WebGpu {
     tp.toPoly(done);
     return done;
   }
-  bool drawCurrent(int action, bool evenOdd) { return drawCurrentIn(action, evenOdd); }
+  bool drawCurrent(int action, bool evenOdd) {
+    if (action == 1 || isCircle || !tp.anySpurs()) return drawCurrentIn(action, evenOdd);
+    // A fill or clip of a path with a line out and back in it: drawn without
+    // that line (GpuTexPath::withoutSpurs), the path itself kept for a stroke.
+    tp.withoutSpurs(spurless);
+    std::swap(tp, spurless);
+    const bool ok = drawCurrentIn(action, evenOdd);
+    std::swap(tp, spurless);
+    filledVersion = 0;  // nor may a stroke join that fill: it has the line
+    return ok;
+  }
+  canvas_detail::GpuTexPath spurless;
   // The common case straight through (cp6's circle): the current path is one
   // circle, the state plain, the paint a colour. False: take the long way.
   // (A stroke's width is under the transform at the stroke, as the long way.)
